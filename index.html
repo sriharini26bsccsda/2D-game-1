@@ -107,19 +107,29 @@
           <span id="puzzle-timer" class="puzzle-timer" hidden></span>
         </p>
         <p id="upper-puzzle-status" class="puzzle-lane-status" data-state="idle">
-          <span>UPPER D → F → E</span>
+          <span id="upper-puzzle-sequence">UPPER D → F → E</span>
           <strong id="upper-puzzle-count">0 / 3</strong>
           <small id="upper-puzzle-message">Ring the upper bells in order</small>
           <span id="upper-puzzle-timer" class="puzzle-timer" hidden></span>
         </p>
+        <p id="third-puzzle-status" class="puzzle-lane-status" data-state="idle" hidden>
+          <span id="third-puzzle-sequence">GATE 3 C → D</span>
+          <strong id="third-puzzle-count">0 / 2</strong>
+          <small id="third-puzzle-message">Ring bells in order</small>
+          <span id="third-puzzle-timer" class="puzzle-timer" hidden></span>
+        </p>
         <p class="puzzle-score"><span>SCORE</span><strong id="score-value">0</strong></p>
         <p class="puzzle-gate-status">
-          <span>LOWER GATE</span>
+          <span id="gate-one-label">LOWER GATE</span>
           <strong id="gate-status" data-state="locked">LOCKED</strong>
         </p>
         <p class="puzzle-gate-status">
-          <span>UPPER GATE</span>
+          <span id="gate-two-label">UPPER GATE</span>
           <strong id="upper-gate-status" data-state="locked">LOCKED</strong>
+        </p>
+        <p id="third-gate-row" class="puzzle-gate-status" hidden>
+          <span id="gate-three-label">GATE 3</span>
+          <strong id="third-gate-status" data-state="locked">LOCKED</strong>
         </p>
       </section>
       <div id="water-status" class="water-status" data-state="active" aria-label="Lower foundry water level">

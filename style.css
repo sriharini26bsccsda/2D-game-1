@@ -480,7 +480,15 @@ canvas {
   color: #ffd078;
 }
 
+.puzzle-gate-status strong[data-state="closing"] {
+  color: #ffd078;
+}
+
 .puzzle-gate-status strong[data-state="unlocked"] {
+  color: #a4e89a;
+}
+
+.puzzle-gate-status strong[data-state="open"] {
   color: #a4e89a;
 }
 
