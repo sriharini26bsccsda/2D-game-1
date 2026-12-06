@@ -2176,8 +2176,16 @@
       updatePuzzlePanel(message, state, state === "error");
     } else if (puzzle === levelTwoPuzzles[1]) {
       updateUpperPuzzlePanel(message, state);
+      if (state === "error") {
+        void upperPuzzleStatus.offsetWidth;
+        upperPuzzleStatus.classList.add("is-error-flash");
+      }
     } else {
       updateThirdPuzzlePanel(message, state);
+      if (state === "error") {
+        void thirdPuzzleStatus.offsetWidth;
+        thirdPuzzleStatus.classList.add("is-error-flash");
+      }
     }
   }
 
@@ -2451,7 +2459,7 @@
       if (environmentStatus.textContent !== message) {
         environmentStatus.textContent = message;
       }
-      environmentStatus.dataset.state = submergedLever ? "warning" : unopenedGates > 0 ? "active" : "blocked";
+      environmentStatus.dataset.state = submergedLever ? "warning" : "active";
       return;
     }
 
