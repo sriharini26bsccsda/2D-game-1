@@ -63,6 +63,10 @@
   const PLAYER_GROUND_Y = HEIGHT - 163;
   const UPPER_LANE_Y = 412;
   const SLAG_CHANNEL_Y = 588;
+  const WATER_RISE_INTERVAL_MS = 10000;
+  const WATER_RISE_STEP = 20;
+  const WATER_START_SURFACE_Y = 660;
+  const WATER_MAX_SURFACE_Y = 480;
   const LEVEL_PROGRESS_KEY = "emberworks.progress.v1";
 
   function loadLevelProgress() {
@@ -259,6 +263,38 @@
     activationRadius: 30,
     active: false
   };
+  const lowerControlLevers = [
+    {
+      id: "1",
+      x: 180,
+      y: 500,
+      submergeY: 510,
+      zone: { x: 125, y: 458, width: 110, height: 92 },
+      isOn: false,
+      submerged: false
+    },
+    {
+      id: "2",
+      x: 560,
+      y: 520,
+      submergeY: 530,
+      zone: { x: 505, y: 478, width: 110, height: 92 },
+      isOn: false,
+      submerged: false
+    },
+    {
+      id: "3",
+      x: 1120,
+      y: 540,
+      submergeY: 550,
+      zone: { x: 1065, y: 498, width: 110, height: 92 },
+      isOn: false,
+      submerged: false
+    }
+  ];
+  let waterSurfaceY = WATER_START_SURFACE_Y;
+  let waterWarningTimer = 0;
+  let waterWarningText = "LOWER LEVERS ACTIVE";
   const embers = Array.from({ length: 34 }, (_, index) => ({
     x: (index * 197 + 83) % WIDTH,
     y: (index * 113 + 90) % 575,
@@ -415,6 +451,10 @@
   const continueLevelButton = document.getElementById("continue-level");
   const replayLevelButton = document.getElementById("replay-level");
   const checkpointFeedback = document.getElementById("checkpoint-feedback");
+  const waterStatus = document.getElementById("water-status");
+  const waterHeightOutput = document.getElementById("water-height");
+  const waterCountdownOutput = document.getElementById("water-countdown");
+  const waterWarningOutput = document.getElementById("water-warning");
   const TUTORIAL_STEPS = [
     {
       title: "Move around the foundry",
@@ -422,7 +462,7 @@
     },
     {
       title: "Approach and ring a bell",
-      text: "Move within a bell's range, then press E, J, or X. On touch screens, tap the note button. Strikes outside range do not count."
+      text: "Move within a bell's range, then press E, J, or X. Tap the note button on touch screens. Press F near a lower control lever to toggle it; submerged levers are disabled."
     },
     {
       title: "Play the foundry tune",
@@ -538,6 +578,10 @@
         strikeNearbyBell();
       }
     }
+    if (event.code === "KeyF" && !event.repeat) {
+      event.preventDefault();
+      toggleNearbyLever();
+    }
     if ((event.code === "KeyJ" || event.code === "KeyX") && !event.repeat) {
       performStrike();
     }
@@ -574,6 +618,8 @@
         performStrike();
       } else if (control === "interact") {
         strikeNearbyBell();
+      } else if (control === "lever") {
+        toggleNearbyLever();
       }
     });
 
@@ -632,6 +678,7 @@
   updateScoreDisplay();
   renderTutorialStep();
   updateGateStatus();
+  updateWaterSystem(0);
   if (levelComplete) {
     updatePuzzlePanel("Split-Lane Foundry complete - Level 2 unlocked", "solved");
     updateUpperPuzzlePanel("Upper tune complete - gate unlocked", "solved");
@@ -1414,16 +1461,18 @@
     pauseButton.textContent = "PAUSE (P)";
     pauseButton.setAttribute("aria-pressed", "false");
     levelCompleteOverlay.hidden = true;
+    waterStatus.hidden = false;
     levelMarker.textContent = "LEVEL 01";
     areaName.textContent = "SPLIT-LANE FOUNDRY";
     puzzleTitle.textContent = "DUAL-LANE FOUNDRY CHIME";
     canvas.setAttribute(
       "aria-label",
-      "A dark underground foundry with upper and lower metal lanes, six musical bells, and two acoustic gates"
+      "A dark foundry with upper and lower metal lanes, six bells, two acoustic gates, and flooding lower control levers"
     );
     TUTORIAL_STEPS[2].text = "Solve each lane separately. The lower bells open the lower gate; the upper bells open the upper gate. A wrong note resets that lane.";
     TUTORIAL_STEPS[2].sequence = "LOWER A \u2192 C \u2192 B  |  UPPER D \u2192 F \u2192 E";
     TUTORIAL_STEPS[3].text = "Each three-note tune opens its gate on the matching lane. Solve both tunes, wait for the gates to rise, then leave through either lane.";
+    TUTORIAL_STEPS[1].text = "Move within a bell's range, then press E, J, or X. Tap the note button on touch screens. Press F near a lower control lever to toggle it; submerged levers are disabled.";
 
     ACOUSTIC_GATE.x = 1164;
     ACOUSTIC_GATE.y = PLAYER_GROUND_Y - 97;
@@ -1533,6 +1582,14 @@
     gateParticleCursor = 0;
     acousticWaves.length = 0;
     gameTime = 0;
+    waterSurfaceY = WATER_START_SURFACE_Y;
+    waterWarningTimer = 0;
+    waterWarningText = "LOWER LEVERS ACTIVE";
+    for (const lever of lowerControlLevers) {
+      lever.isOn = false;
+      lever.submerged = false;
+    }
+    updateWaterSystem(0);
     tutorialPanel.hidden = true;
     tutorialOpenButton.hidden = false;
     levelSaveStatus.textContent = "";
@@ -1552,6 +1609,7 @@
     pauseButton.textContent = "PAUSE (P)";
     pauseButton.setAttribute("aria-pressed", "false");
     levelCompleteOverlay.hidden = true;
+    waterStatus.hidden = true;
     levelMarker.textContent = "LEVEL 02";
     areaName.textContent = "UPPER FOUNDRY";
     puzzleTitle.textContent = "UPPER FORGE CHIME";
@@ -1562,6 +1620,7 @@
     TUTORIAL_STEPS[2].text = "Ring the Upper Foundry bells in order. A wrong bell resets your progress, but you can try again.";
     TUTORIAL_STEPS[2].sequence = LEVEL_TWO_BELL_SEQUENCE.join(" \u2192 ");
     TUTORIAL_STEPS[3].text = "The correct tune sends a harmonic chord to the gate on the right. Wait for it to rise, then pass through.";
+    TUTORIAL_STEPS[1].text = "Move within a bell's range, then press E, J, or X. On touch screens, tap the note button. Strikes outside range do not count.";
 
     ACOUSTIC_GATE.x = LEVEL_TWO_GATE.x;
     ACOUSTIC_GATE.y = LEVEL_TWO_GATE.y;
@@ -1858,6 +1917,202 @@
         updateUpperPuzzlePanel("Ring the upper bells in order", "");
       }
     }
+  }
+
+  function getLowerLeverInRange() {
+    if (currentLevel !== 1) {
+      return null;
+    }
+
+    const playerBounds = getPlayerBounds();
+    return lowerControlLevers.find((lever) => rectanglesOverlap(playerBounds, lever.zone)) || null;
+  }
+
+  function updateWaterSystem(deltaSeconds) {
+    if (currentLevel !== 1) {
+      return;
+    }
+
+    waterSurfaceY = Math.max(
+      WATER_MAX_SURFACE_Y,
+      WATER_START_SURFACE_Y -
+        Math.floor(gameTime / WATER_RISE_INTERVAL_MS) * WATER_RISE_STEP
+    );
+    waterWarningTimer = Math.max(0, waterWarningTimer - deltaSeconds);
+
+    for (const lever of lowerControlLevers) {
+      const submerged = waterSurfaceY <= lever.submergeY;
+      if (submerged && !lever.submerged) {
+        lever.isOn = false;
+        waterWarningText = `LEVER ${lever.id} SUBMERGED - CONTROL DISABLED`;
+        waterWarningTimer = 4;
+      }
+      lever.submerged = submerged;
+    }
+
+    const allLeversSubmerged = lowerControlLevers.every((lever) => lever.submerged);
+    const elapsedInCycle = gameTime % WATER_RISE_INTERVAL_MS;
+    const millisecondsUntilRise = WATER_RISE_INTERVAL_MS - elapsedInCycle;
+    const atMaximumLevel = waterSurfaceY === WATER_MAX_SURFACE_Y;
+    if (allLeversSubmerged) {
+      waterWarningText = "ALL LOWER LEVERS SUBMERGED - CONTROLS DISABLED";
+    } else if (waterWarningTimer <= 0) {
+      waterWarningText = millisecondsUntilRise <= 3000
+        ? "WARNING: WATER RISING SOON"
+        : "LOWER LEVERS ACTIVE";
+    }
+
+    waterHeightOutput.textContent =
+      `WATER HEIGHT ${Math.round(HEIGHT - waterSurfaceY)} PX`;
+    waterCountdownOutput.textContent = atMaximumLevel
+      ? "MAXIMUM WATER LEVEL"
+      : `NEXT RISE IN 00:${String(Math.ceil(millisecondsUntilRise / 1000)).padStart(2, "0")}`;
+    waterWarningOutput.textContent = waterWarningText;
+    waterStatus.dataset.state = allLeversSubmerged
+      ? "flooded"
+      : waterWarningTimer > 0 || millisecondsUntilRise <= 3000
+        ? "warning"
+        : "active";
+  }
+
+  function toggleNearbyLever() {
+    if (gamePaused || levelComplete || currentLevel !== 1) {
+      return false;
+    }
+
+    const lever = getLowerLeverInRange();
+    if (!lever) {
+      return false;
+    }
+    if (lever.submerged) {
+      waterWarningText = `LEVER ${lever.id} IS SUBMERGED - CONTROL DISABLED`;
+      waterWarningTimer = 2;
+      updateWaterSystem(0);
+      return false;
+    }
+
+    lever.isOn = !lever.isOn;
+    waterWarningText = `LEVER ${lever.id} ${lever.isOn ? "ACTIVATED" : "DEACTIVATED"}`;
+    waterWarningTimer = 2;
+    updateWaterSystem(0);
+    return true;
+  }
+
+  function drawLowerControlLevers(time) {
+    const nearbyLever = getLowerLeverInRange();
+    for (const lever of lowerControlLevers) {
+      const submerged = lever.submerged;
+      const casing = submerged ? "#28363a" : "#343a36";
+      const metal = submerged ? "#52646a" : "#8a8068";
+      const lamp = submerged
+        ? "#39515a"
+        : lever.isOn ? "#8ef0ad" : "#d88549";
+
+      rect(lever.x - 22, lever.y - 22, 44, 44, casing);
+      rect(lever.x - 18, lever.y - 18, 36, 36, "#171d1c");
+      rect(lever.x - 14, lever.y - 14, 28, 4, metal);
+      for (const boltX of [lever.x - 15, lever.x + 15]) {
+        ctx.beginPath();
+        ctx.arc(boltX, lever.y - 15, 2, 0, Math.PI * 2);
+        ctx.fillStyle = "#d0bd8c";
+        ctx.fill();
+      }
+
+      ctx.save();
+      ctx.translate(lever.x, lever.y + 3);
+      ctx.rotate(lever.isOn && !submerged ? -0.62 : 0.32);
+      ctx.strokeStyle = metal;
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -22);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -24, 6, 0, Math.PI * 2);
+      ctx.fillStyle = lamp;
+      ctx.fill();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(lever.x, lever.y + 17, 4, 0, Math.PI * 2);
+      ctx.fillStyle = lamp;
+      ctx.fill();
+      ctx.textAlign = "center";
+      ctx.font = "700 9px Segoe UI, Arial, sans-serif";
+      ctx.fillStyle = submerged ? "#9ab0b3" : "#d5c29a";
+      ctx.fillText(`LOWER LEVER ${lever.id}`, lever.x, lever.y - 30);
+      if (nearbyLever === lever) {
+        ctx.fillStyle = submerged ? "#ff9a76" : "#ffd08a";
+        ctx.font = "700 8px Segoe UI, Arial, sans-serif";
+        ctx.fillText(
+          submerged ? "SUBMERGED - DISABLED" : "F TO TOGGLE",
+          lever.x,
+          lever.y - 40
+        );
+      }
+    }
+  }
+
+  function drawRisingWater(time) {
+    if (currentLevel !== 1) {
+      return;
+    }
+
+    const waveHeight = 2 + Math.sin(time / 420) * 1.2;
+    const wavePhase = time / 320;
+    const water = ctx.createLinearGradient(0, waterSurfaceY, 0, HEIGHT);
+    water.addColorStop(0, "rgba(54, 145, 158, 0.78)");
+    water.addColorStop(0.16, "rgba(22, 103, 126, 0.82)");
+    water.addColorStop(1, "rgba(5, 37, 56, 0.9)");
+
+    ctx.save();
+    ctx.beginPath();
+    for (let x = 0; x <= WIDTH; x += 16) {
+      const y = waterSurfaceY +
+        Math.sin(x / 54 + wavePhase) * waveHeight +
+        Math.sin(x / 113 - wavePhase * 0.64) * 1.4;
+      if (x === 0) {
+        ctx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.lineTo(WIDTH, HEIGHT);
+    ctx.lineTo(0, HEIGHT);
+    ctx.closePath();
+    ctx.fillStyle = water;
+    ctx.fill();
+
+    ctx.beginPath();
+    for (let x = 0; x <= WIDTH; x += 16) {
+      const y = waterSurfaceY +
+        Math.sin(x / 54 + wavePhase) * waveHeight +
+        Math.sin(x / 113 - wavePhase * 0.64) * 1.4;
+      if (x === 0) {
+        ctx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.strokeStyle = "rgba(181, 238, 230, 0.72)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.46;
+    for (let index = 0; index < 12; index += 1) {
+      const x = (index * 127 + time * (0.008 + (index % 3) * 0.002)) % WIDTH;
+      const depth = 14 + (index * 31) % Math.max(24, HEIGHT - waterSurfaceY - 18);
+      const y = waterSurfaceY + depth;
+      if (y < HEIGHT - 8) {
+        ctx.beginPath();
+        ctx.ellipse(x, y, 3 + (index % 3), 5 + (index % 4), 0, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(148, 222, 219, 0.62)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   function performStrike() {
@@ -2838,7 +3093,7 @@
     ctx.fillStyle = "#d4c3a5";
     ctx.fillText("STRIKE   J / X", 1236, 68);
     ctx.fillStyle = "#e2bd76";
-    ctx.fillText("BELL   E", 1236, 86);
+    ctx.fillText(currentLevel === 1 ? "BELL  E    LEVER  F" : "BELL   E", 1236, 86);
     ctx.restore();
   }
 
@@ -2903,6 +3158,7 @@
     if (!gamePaused && !levelComplete) {
       gameTime += deltaSeconds * 1000;
       levelElapsedSeconds += deltaSeconds;
+      updateWaterSystem(deltaSeconds);
       updatePlayer(deltaSeconds);
       updateBells(deltaSeconds);
       updatePuzzle(deltaSeconds);
@@ -2921,6 +3177,8 @@
       drawWalkwayHazardGaps();
       drawSlagChannel(gameTime);
       drawForegroundMachinery();
+      drawLowerControlLevers(gameTime);
+      drawRisingWater(gameTime);
     } else {
       drawUpperFoundryBackground(gameTime);
       drawSlagChannel(gameTime);

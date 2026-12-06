@@ -467,6 +467,63 @@ canvas {
   color: #a4e89a;
 }
 
+.water-status {
+  position: absolute;
+  z-index: 4;
+  top: 56px;
+  left: 22px;
+  display: grid;
+  gap: 3px;
+  min-width: 178px;
+  padding: 8px 10px;
+  border: 1px solid rgba(95, 169, 183, 0.62);
+  border-radius: 4px;
+  background: rgba(7, 18, 22, 0.86);
+  box-shadow: 0 0 14px rgba(30, 121, 145, 0.16);
+  color: #bad1cf;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  pointer-events: none;
+}
+
+.water-status[hidden] {
+  display: none;
+}
+
+.water-status-title {
+  color: #83c4ca;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.water-status strong {
+  color: #d7eff0;
+  font-size: 9px;
+}
+
+.water-status small {
+  color: #a3c5c7;
+  font-size: 8px;
+  line-height: 1.35;
+}
+
+.water-status[data-state="warning"] {
+  border-color: rgba(238, 174, 87, 0.86);
+  box-shadow: 0 0 16px rgba(238, 132, 58, 0.24);
+}
+
+.water-status[data-state="warning"] small {
+  color: #ffd08a;
+}
+
+.water-status[data-state="flooded"] {
+  border-color: rgba(255, 116, 79, 0.86);
+}
+
+.water-status[data-state="flooded"] small {
+  color: #ff9a76;
+}
+
 .puzzle-panel.is-error {
   border-color: #b94d35;
 }

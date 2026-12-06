@@ -13,7 +13,7 @@
         id="foundry"
         width="1280"
         height="720"
-        aria-label="A dark underground foundry with upper and lower metal lanes, six musical bells, and two acoustic gates"
+        aria-label="A dark foundry with upper and lower metal lanes, six bells, two acoustic gates, and flooding lower control levers"
         role="img"
       >Your browser does not support HTML5 Canvas.</canvas>
       <div id="pause-overlay" class="pause-overlay" hidden>
@@ -52,6 +52,7 @@
           <button type="button" data-control="strike" aria-label="Strike">✦</button>
           <button type="button" data-control="jump" aria-label="Jump">↑</button>
           <button type="button" data-control="interact" aria-label="Ring nearby bell">♪</button>
+          <button type="button" data-control="lever" aria-label="Toggle nearby lower lever">F</button>
         </div>
       </div>
       <div class="scene-caption" aria-hidden="true">
@@ -119,6 +120,12 @@
           <strong id="upper-gate-status" data-state="locked">LOCKED</strong>
         </p>
       </section>
+      <div id="water-status" class="water-status" data-state="active" aria-label="Lower foundry water level">
+        <span class="water-status-title">LOWER WATER</span>
+        <strong id="water-height">WATER HEIGHT 60 PX</strong>
+        <span id="water-countdown">NEXT RISE IN 00:10</span>
+        <small id="water-warning" role="status" aria-live="polite">LOWER LEVERS ACTIVE</small>
+      </div>
       <div id="checkpoint-feedback" class="checkpoint-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></div>
     </main>
     <script src="games.js"></script>
