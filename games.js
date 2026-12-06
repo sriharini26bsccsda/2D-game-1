@@ -123,6 +123,11 @@
   const WATER_RISE_STEP = 20;
   const WATER_START_SURFACE_Y = 660;
   const WATER_MAX_SURFACE_Y = 480;
+  const MAX_PLAYER_HEALTH = 100;
+  const WATER_DAMAGE_PER_SECOND = 12.5;
+  const WATER_HEALTH_REGEN_PER_SECOND = 8;
+  const WATER_BUOYANCY_SPEED = 120;
+  const WATER_GAME_OVER_SECONDS = 8;
   const LOWER_CHORD_TIMEOUT_SECONDS = 9;
   const UPPER_CHORD_TIMEOUT_SECONDS = 8;
   const LEVEL_TWO_CHORD_TIMEOUT_SECONDS = 10;
@@ -402,9 +407,19 @@
       submerged: false
     }
   ];
+  const LEVEL_TWO_LEVER_ORDER = [
+    "1-lower",
+    "1-upper",
+    "2-lower",
+    "2-upper",
+    "3-lower",
+    "3-upper"
+  ];
   const levelTwoControlLevers = [
     {
-      id: "1",
+      id: "1-lower",
+      gateId: "1",
+      lane: "lower",
       x: 282,
       y: 532,
       submergeY: 530,
@@ -413,27 +428,73 @@
       submerged: false
     },
     {
-      id: "2",
-      x: 706,
-      y: 444,
-      submergeY: 440,
-      zone: { x: 664, y: 398, width: 96, height: 92 },
+      id: "1-upper",
+      gateId: "1",
+      lane: "upper",
+      x: 220,
+      y: 314,
+      submergeY: 330,
+      zone: { x: 172, y: 268, width: 96, height: 80 },
       isOn: false,
       submerged: false
     },
     {
-      id: "3",
-      x: 1090,
+      id: "2-lower",
+      gateId: "2",
+      lane: "lower",
+      x: 706,
+      y: 532,
+      submergeY: 510,
+      zone: { x: 658, y: 486, width: 96, height: 92 },
+      isOn: false,
+      submerged: false
+    },
+    {
+      id: "2-upper",
+      gateId: "2",
+      lane: "upper",
+      x: 600,
       y: 314,
-      submergeY: 335,
-      zone: { x: 1048, y: 268, width: 96, height: 92 },
+      submergeY: 330,
+      zone: { x: 552, y: 268, width: 96, height: 80 },
+      isOn: false,
+      submerged: false
+    },
+    {
+      id: "3-lower",
+      gateId: "3",
+      lane: "lower",
+      x: 1090,
+      y: 532,
+      submergeY: 490,
+      zone: { x: 1042, y: 486, width: 96, height: 92 },
+      isOn: false,
+      submerged: false
+    },
+    {
+      id: "3-upper",
+      gateId: "3",
+      lane: "upper",
+      x: 1020,
+      y: 314,
+      submergeY: 330,
+      zone: { x: 972, y: 268, width: 96, height: 80 },
       isOn: false,
       submerged: false
     }
   ];
+  let levelTwoLeverOrderProgress = 0;
   let waterSurfaceY = WATER_START_SURFACE_Y;
+  const RISING_WATER_COLLIDER = {
+    x: 0,
+    y: waterSurfaceY,
+    width: WIDTH,
+    height: HEIGHT - waterSurfaceY,
+    isWater: true
+  };
   let waterWarningTimer = 0;
   let waterWarningText = "LOWER LEVERS ACTIVE";
+  let underwaterDuration = 0;
   const embers = Array.from({ length: 34 }, (_, index) => ({
     x: (index * 197 + 83) % WIDTH,
     y: (index * 113 + 90) % 575,
@@ -536,7 +597,7 @@
       attempts: 0,
       correctInputs: 0,
       gate: LEVEL_TWO_GATES[gateIndex],
-      lever: levelTwoControlLevers[gateIndex]
+      levers: levelTwoControlLevers.filter((lever) => lever.gateId === String(gateIndex + 1))
     }))
   );
   const POINTS_PER_CORRECT_BELL = 100;
@@ -560,6 +621,7 @@
     ? initialLevelStats.completionSeconds
     : 0;
   let gamePaused = false;
+  let gameOver = false;
   let gameTime = 0;
   const scoredSequencePositions = new Set();
   const scoredSequenceBonuses = new Set();
@@ -609,7 +671,8 @@
     levelTwoLevers: levelTwoControlLevers.map((lever) => ({
       isOn: lever.isOn,
       submerged: lever.submerged
-    }))
+    })),
+    levelTwoLeverOrderProgress
   };
   let checkpointFeedbackTimer = 0;
   const puzzlePanel = document.getElementById("bell-puzzle");
@@ -686,6 +749,9 @@
   const levelMarker = document.getElementById("level-marker");
   const areaName = document.getElementById("area-name");
   const levelCompleteOverlay = document.getElementById("level-complete-overlay");
+  const gameOverOverlay = document.getElementById("game-over-overlay");
+  const gameOverTitle = document.getElementById("game-over-title");
+  const retryGameOverButton = document.getElementById("retry-game-over");
   const levelResultKicker = document.getElementById("level-result-kicker");
   const levelResultTitle = document.getElementById("level-result-title");
   const levelResultCopy = document.getElementById("level-result-copy");
@@ -701,6 +767,10 @@
   const waterHeightOutput = document.getElementById("water-height");
   const waterCountdownOutput = document.getElementById("water-countdown");
   const waterWarningOutput = document.getElementById("water-warning");
+  const waterHealthStatus = document.getElementById("water-health-status");
+  const playerHealthValue = document.getElementById("player-health-value");
+  const playerHealthFill = document.getElementById("player-health-fill");
+  const leverOrderStatus = document.getElementById("lever-order-status");
   const environmentStatus = document.getElementById("environment-status");
   const TUTORIAL_STEPS = [
     {
@@ -764,6 +834,7 @@
     motionState: "grounded",
     onGround: true,
     jumpRequested: false,
+    health: MAX_PLAYER_HEALTH,
     hazardContactTimer: 0,
     nearbyBellId: null,
     animationTime: 0,
@@ -786,6 +857,10 @@
     if (event.code === "KeyR" && !event.repeat) {
       event.preventDefault();
       restartCurrentLevel();
+      return;
+    }
+
+    if (gameOver) {
       return;
     }
 
@@ -885,6 +960,7 @@
   pauseButton.addEventListener("click", togglePause);
   resumeButton.addEventListener("click", () => setGamePaused(false));
   restartButton.addEventListener("click", restartCurrentLevel);
+  retryGameOverButton.addEventListener("click", restartCurrentLevel);
   continueLevelButton.addEventListener("click", continueToNextLevel);
   replayLevelButton.addEventListener("click", replayCurrentLevel);
   volumeSlider.addEventListener("input", () => {
@@ -1412,7 +1488,7 @@
         updateLevelTwoGateAnimation(
           LEVEL_TWO_GATES[index],
           LEVEL_TWO_GATE_COLLIDERS[index],
-          levelTwoControlLevers[index],
+          levelTwoControlLevers.filter((lever) => lever.gateId === LEVEL_TWO_GATES[index].id),
           deltaSeconds
         );
       }
@@ -1442,8 +1518,8 @@
     }
   }
 
-  function updateLevelTwoGateAnimation(gate, collider, lever, deltaSeconds) {
-    const targetProgress = gate.unlocked && lever.isOn ? 1 : 0;
+  function updateLevelTwoGateAnimation(gate, collider, levers, deltaSeconds) {
+    const targetProgress = gate.unlocked && levers.every((lever) => lever.isOn) ? 1 : 0;
     const previousState = gate.state;
     if (gate.openProgress < targetProgress) {
       gate.state = "opening";
@@ -1853,10 +1929,15 @@
       gate.particleTimer = 0;
       LEVEL_TWO_GATE_COLLIDERS[index].height = gate.height;
 
-      const lever = levelTwoControlLevers[index];
+    }
+
+    for (const lever of levelTwoControlLevers) {
       lever.isOn = false;
       lever.submerged = false;
     }
+    levelTwoLeverOrderProgress = 0;
+    player.health = MAX_PLAYER_HEALTH;
+    underwaterDuration = 0;
 
     for (const puzzle of levelTwoPuzzles) {
       updateLevelTwoPuzzlePanel(
@@ -1866,11 +1947,14 @@
       );
     }
     updateGateStatus();
+    updateLeverOrderStatus();
   }
 
   function enterLevelOne() {
     currentLevel = 1;
     levelComplete = false;
+    gameOver = false;
+    gameOverOverlay.hidden = true;
     gamePaused = false;
     pauseOverlay.hidden = true;
     pauseButton.textContent = "PAUSE (P)";
@@ -2032,6 +2116,8 @@
 
     currentLevel = 2;
     levelComplete = false;
+    gameOver = false;
+    gameOverOverlay.hidden = true;
     gamePaused = false;
     pauseOverlay.hidden = true;
     pauseButton.textContent = "PAUSE (P)";
@@ -2324,7 +2410,7 @@
         const gateUnlocked = gatePuzzles.every((target) => target.solved);
         if (gateUnlocked) {
           puzzle.gate.unlocked = true;
-          puzzle.gate.state = puzzle.lever.isOn ? "opening" : "unlocked";
+          puzzle.gate.state = puzzle.levers.every((lever) => lever.isOn) ? "opening" : "unlocked";
           puzzle.gate.particleTimer = 0;
           updateGateStatus();
         }
@@ -2705,6 +2791,30 @@
     return activeLevers.find((lever) => rectanglesOverlap(playerBounds, lever.zone)) || null;
   }
 
+  function getLeverDisplayName(lever) {
+    return `GATE ${lever.gateId} ${lever.lane.toUpperCase()}`;
+  }
+
+  function updateLeverOrderStatus(message) {
+    if (currentLevel !== 2) {
+      leverOrderStatus.hidden = true;
+      return;
+    }
+
+    leverOrderStatus.hidden = false;
+    const nextLeverId = LEVEL_TWO_LEVER_ORDER[levelTwoLeverOrderProgress];
+    const nextLever = levelTwoControlLevers.find((lever) => lever.id === nextLeverId);
+    const sequence = LEVEL_TWO_LEVER_ORDER
+      .map((id) => getLeverDisplayName(levelTwoControlLevers.find((lever) => lever.id === id)))
+      .join(" \u2192 ");
+    leverOrderStatus.textContent = message || [
+      `ORDER: ${sequence}`,
+      nextLever
+        ? `PROGRESS ${levelTwoLeverOrderProgress}/6 - NEXT: ${getLeverDisplayName(nextLever)}`
+        : "ORDER COMPLETE - CONTROLS LATCHED"
+    ].join("\n");
+  }
+
   function updateWaterSystem(deltaSeconds) {
     if (currentLevel !== 1 && currentLevel !== 2) {
       return;
@@ -2715,22 +2825,26 @@
       WATER_START_SURFACE_Y -
         Math.floor(gameTime / WATER_RISE_INTERVAL_MS) * WATER_RISE_STEP
     );
+    if (currentLevel === 2) {
+      RISING_WATER_COLLIDER.y = waterSurfaceY;
+      RISING_WATER_COLLIDER.height = HEIGHT - waterSurfaceY;
+    } else {
+      RISING_WATER_COLLIDER.y = HEIGHT;
+      RISING_WATER_COLLIDER.height = 0;
+    }
     waterWarningTimer = Math.max(0, waterWarningTimer - deltaSeconds);
 
     const activeLevers = currentLevel === 1 ? lowerControlLevers : levelTwoControlLevers;
     for (const lever of activeLevers) {
       const submerged = waterSurfaceY <= lever.submergeY;
       if (submerged && !lever.submerged) {
-        lever.isOn = false;
-        waterWarningText = `GATE LEVER ${lever.id} SUBMERGED - CONTROL DISABLED`;
-        waterWarningTimer = 4;
-        if (currentLevel === 2) {
-          const gate = LEVEL_TWO_GATES[Number(lever.id) - 1];
-          gate.state = !gate.unlocked
-            ? "locked"
-            : gate.openProgress > 0 ? "closing" : "unlocked";
-          updateGateStatus();
+        if (currentLevel === 1) {
+          lever.isOn = false;
         }
+        waterWarningText = currentLevel === 2
+          ? `${getLeverDisplayName(lever)} SUBMERGED - CONTROL DISABLED`
+          : `LOWER LEVER ${lever.id} SUBMERGED - CONTROL DISABLED`;
+        waterWarningTimer = 4;
       }
       lever.submerged = submerged;
     }
@@ -2744,23 +2858,29 @@
     } else if (waterWarningTimer <= 0) {
       waterWarningText = millisecondsUntilRise <= 3000
         ? "WARNING: WATER RISING SOON"
-        : currentLevel === 2 ? "GATE LEVERS ACTIVE - PRESS F NEAR A LEVER" : "LOWER LEVERS ACTIVE";
+        : currentLevel === 2
+          ? "LOWER CONTROLS WILL SUBMERGE - REACH THE NEXT ORDERED LEVER"
+          : "LOWER LEVERS ACTIVE";
     }
 
     waterStatusTitle.textContent = currentLevel === 2 ? "CHAMBER WATER" : "LOWER WATER";
+    waterHealthStatus.hidden = currentLevel !== 2;
     waterHeightOutput.textContent =
       `WATER HEIGHT ${Math.round(HEIGHT - waterSurfaceY)} PX`;
     waterCountdownOutput.textContent = atMaximumLevel
       ? "MAXIMUM WATER LEVEL"
       : `NEXT RISE IN 00:${String(Math.ceil(millisecondsUntilRise / 1000)).padStart(2, "0")}`;
     waterWarningOutput.textContent = waterWarningText;
+    playerHealthValue.textContent = `${Math.ceil(player.health)}%`;
+    playerHealthFill.style.width = `${player.health}%`;
     waterStatus.dataset.state = allLeversSubmerged
       ? "flooded"
-      : waterWarningTimer > 0 || millisecondsUntilRise <= 3000
+      : player.health <= 35 || waterWarningTimer > 0 || millisecondsUntilRise <= 3000
         ? "warning"
         : "active";
     if (currentLevel === 2) {
       updateEnvironmentalStatus();
+      updateLeverOrderStatus();
     }
   }
 
@@ -2774,23 +2894,50 @@
       return false;
     }
     if (lever.submerged) {
-      waterWarningText = `LEVER ${lever.id} IS SUBMERGED - CONTROL DISABLED`;
+      waterWarningText = currentLevel === 2
+        ? `${getLeverDisplayName(lever)} IS SUBMERGED - CONTROL DISABLED`
+        : `LEVER ${lever.id} IS SUBMERGED - CONTROL DISABLED`;
       waterWarningTimer = 2;
       updateWaterSystem(0);
       return false;
     }
 
-    lever.isOn = !lever.isOn;
     if (currentLevel === 2) {
-      const gate = LEVEL_TWO_GATES[Number(lever.id) - 1];
-      if (gate.unlocked) {
-        gate.state = lever.isOn ? "opening" : gate.openProgress > 0 ? "closing" : "unlocked";
+      const expectedId = LEVEL_TWO_LEVER_ORDER[levelTwoLeverOrderProgress];
+      if (lever.isOn) {
+        waterWarningText = `${getLeverDisplayName(lever)} IS LATCHED ON`;
+        waterWarningTimer = 2;
+        updateWaterSystem(0);
+        return false;
       }
-      waterWarningText = `GATE ${lever.id} CONTROL ${lever.isOn ? "ON" : "OFF"} - ${gate.unlocked ? "OPERATING" : "CHORD STILL REQUIRED"}`;
+      if (lever.id !== expectedId) {
+        const nextLever = levelTwoControlLevers.find((control) => control.id === expectedId);
+        waterWarningText = nextLever
+          ? `WRONG ORDER - ACTIVATE ${getLeverDisplayName(nextLever)} NEXT`
+          : "LEVER SEQUENCE COMPLETE";
+        waterWarningTimer = 2;
+        updateWaterSystem(0);
+        return false;
+      }
+
+      lever.isOn = true;
+      levelTwoLeverOrderProgress += 1;
+      const gate = LEVEL_TWO_GATES[Number(lever.gateId) - 1];
+      if (gate.unlocked && levelTwoControlLevers
+        .filter((control) => control.gateId === gate.id)
+        .every((control) => control.isOn)) {
+        gate.state = "opening";
+      }
+      waterWarningText = `${getLeverDisplayName(lever)} ACTIVATED IN ORDER`;
+      waterWarningTimer = 2.5;
       updateGateStatus();
-    } else {
-      waterWarningText = `LEVER ${lever.id} ${lever.isOn ? "ACTIVATED" : "DEACTIVATED"}`;
+      updateLeverOrderStatus();
+      updateWaterSystem(0);
+      return true;
     }
+
+    lever.isOn = !lever.isOn;
+    waterWarningText = `LEVER ${lever.id} ${lever.isOn ? "ACTIVATED" : "DEACTIVATED"}`;
     waterWarningTimer = 2;
     updateWaterSystem(0);
     return true;
@@ -2841,19 +2988,29 @@
       ctx.font = "700 9px Segoe UI, Arial, sans-serif";
       ctx.fillStyle = submerged ? "#9ab0b3" : "#d5c29a";
       ctx.fillText(
-        currentLevel === 2 ? `GATE ${lever.id} CONTROL` : `LOWER LEVER ${lever.id}`,
+        currentLevel === 2 ? `${getLeverDisplayName(lever)} LEVER` : `LOWER LEVER ${lever.id}`,
         lever.x,
         lever.y - 30
       );
       if (nearbyLever === lever) {
         ctx.fillStyle = submerged ? "#ff9a76" : "#ffd08a";
         ctx.font = "700 8px Segoe UI, Arial, sans-serif";
-        const gate = currentLevel === 2 ? LEVEL_TWO_GATES[Number(lever.id) - 1] : null;
+        const gate = currentLevel === 2 ? LEVEL_TWO_GATES[Number(lever.gateId) - 1] : null;
+        const nextLever = currentLevel === 2
+          ? levelTwoControlLevers.find((control) =>
+            control.id === LEVEL_TWO_LEVER_ORDER[levelTwoLeverOrderProgress])
+          : null;
         ctx.fillText(
           submerged
             ? "SUBMERGED - DISABLED"
             : currentLevel === 2
-              ? `F TO ${lever.isOn ? "CLOSE" : "OPEN"} - ${gate.unlocked ? "READY" : "RING BELLS"}`
+              ? lever.isOn
+                ? "ACTIVATED - LATCHED"
+                : lever.id === LEVEL_TWO_LEVER_ORDER[levelTwoLeverOrderProgress]
+                  ? `F TO ACTIVATE - ${gate.unlocked ? "READY" : "RING BELLS"}`
+                  : nextLever
+                    ? `ORDER: ${nextLever.lane.toUpperCase()} GATE ${nextLever.gateId}`
+                    : "ORDER COMPLETE"
               : "F TO TOGGLE",
           lever.x,
           lever.y - 40
@@ -3632,18 +3789,25 @@
       levelTwoLevers: levelTwoControlLevers.map((lever) => ({
         isOn: lever.isOn,
         submerged: lever.submerged
-      }))
+      })),
+      levelTwoLeverOrderProgress
     };
   }
 
   function setCollisionLayout(platforms, hazards, warningZones, gateColliders = [ACOUSTIC_GATE_COLLIDER]) {
     SOLID_COLLIDERS.splice(0, SOLID_COLLIDERS.length, ...platforms, ...gateColliders);
-    HAZARDS.splice(0, HAZARDS.length, ...hazards);
+    HAZARDS.splice(
+      0,
+      HAZARDS.length,
+      ...hazards,
+      ...(currentLevel === 2 ? [RISING_WATER_COLLIDER] : [])
+    );
     HAZARD_WARNING_ZONES.splice(0, HAZARD_WARNING_ZONES.length, ...warningZones);
   }
 
   function restorePuzzleState(snapshot) {
     if (currentLevel === 2) {
+      levelTwoLeverOrderProgress = snapshot.levelTwoLeverOrderProgress;
       for (let index = 0; index < levelTwoPuzzles.length; index += 1) {
         const puzzle = levelTwoPuzzles[index];
         const savedPuzzle = snapshot.levelTwoPuzzles[index];
@@ -3789,11 +3953,14 @@
     player.jumpRequested = false;
     player.strikeTimer = 0;
     player.nearbyBellId = null;
+    underwaterDuration = 0;
   }
 
   function checkHazardContact() {
     const playerBounds = getPlayerBounds();
-    if (!HAZARDS.some((hazard) => rectanglesOverlap(playerBounds, hazard))) {
+    if (!HAZARDS.some((hazard) =>
+      hazard !== RISING_WATER_COLLIDER && rectanglesOverlap(playerBounds, hazard)
+    )) {
       return;
     }
 
@@ -3803,6 +3970,52 @@
     if (CHECKPOINT.active) {
       showCheckpointFeedback("RESPAWNED AT CHECKPOINT - PUZZLE STATE RESTORED");
     }
+  }
+
+  function updateWaterPlayerContact(deltaSeconds) {
+    if (currentLevel !== 2) {
+      return false;
+    }
+
+    const submerged = rectanglesOverlap(getPlayerBounds(), RISING_WATER_COLLIDER);
+    if (submerged) {
+      underwaterDuration += deltaSeconds;
+      player.health = Math.max(0, player.health - WATER_DAMAGE_PER_SECOND * deltaSeconds);
+      player.vy = Math.min(player.vy, -WATER_BUOYANCY_SPEED);
+      player.onGround = false;
+
+      if (waterWarningTimer <= 0) {
+        waterWarningText = player.health <= 35
+          ? "LOW HEALTH - JUMP TO A HIGHER PLATFORM"
+          : "WATER CONTACT - JUMP TO ESCAPE";
+        waterWarningTimer = 1;
+        waterWarningOutput.textContent = waterWarningText;
+      }
+    } else {
+      underwaterDuration = 0;
+      player.health = Math.min(
+        MAX_PLAYER_HEALTH,
+        player.health + WATER_HEALTH_REGEN_PER_SECOND * deltaSeconds
+      );
+    }
+
+    playerHealthValue.textContent = `${Math.ceil(player.health)}%`;
+    playerHealthFill.style.width = `${player.health}%`;
+    if (player.health <= 35) {
+      waterStatus.dataset.state = "warning";
+    }
+    if (player.health === 0 || underwaterDuration >= WATER_GAME_OVER_SECONDS) {
+      player.health = 0;
+      showWaterGameOver();
+      return true;
+    }
+    return false;
+  }
+
+  function showWaterGameOver() {
+    gameOver = true;
+    gameOverOverlay.hidden = false;
+    gameOverTitle.focus();
   }
 
   function isHazardApproaching() {
@@ -3901,6 +4114,10 @@
   }
 
   function updatePlayer(deltaSeconds) {
+    if (gameOver) {
+      return;
+    }
+
     player.hazardContactTimer = Math.max(0, player.hazardContactTimer - deltaSeconds);
     const movingLeft = pressedKeys.has("ArrowLeft") || pressedKeys.has("KeyA");
     const movingRight = pressedKeys.has("ArrowRight") || pressedKeys.has("KeyD");
@@ -3935,6 +4152,9 @@
       player.y += player.vy * deltaSeconds;
     }
     resolveVerticalCollisions(previousY);
+    if (updateWaterPlayerContact(deltaSeconds)) {
+      return;
+    }
     checkHazardContact();
     updateCheckpoint();
 
@@ -4120,7 +4340,7 @@
   function render(timestamp) {
     const deltaSeconds = lastTime === null ? 0 : Math.min((timestamp - lastTime) / 1000, 0.05);
     lastTime = timestamp;
-    if (!gamePaused && !levelComplete) {
+    if (!gamePaused && !levelComplete && !gameOver) {
       gameTime += deltaSeconds * 1000;
       levelElapsedSeconds += deltaSeconds;
       updateMovingMetalPlatforms(deltaSeconds);

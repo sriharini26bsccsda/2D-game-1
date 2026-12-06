@@ -532,6 +532,60 @@ canvas {
   line-height: 1.35;
 }
 
+.water-health-status {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 8px;
+  align-items: center;
+  color: #a3c5c7;
+  font-size: 8px;
+}
+
+.water-health-status[hidden] {
+  display: none;
+}
+
+.water-health-status strong {
+  color: #d7eff0;
+  font-size: 9px;
+}
+
+.health-track {
+  grid-column: 1 / -1;
+  height: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(164, 213, 214, 0.45);
+  border-radius: 3px;
+  background: rgba(3, 10, 13, 0.85);
+}
+
+.health-track span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #dd7455, #eac877 65%, #9de0ac);
+  transition: width 120ms linear;
+}
+
+#water-status[data-state="flooded"] #player-health-value {
+  color: #ff9a76;
+}
+
+#lever-order-status {
+  color: #e6c47f;
+  font-weight: 700;
+  white-space: pre-line;
+}
+
+.game-over-overlay {
+  background: rgba(28, 8, 7, 0.84);
+}
+
+.game-over-overlay .level-transition-card {
+  border-color: rgba(238, 116, 79, 0.88);
+  box-shadow: 0 0 36px rgba(235, 82, 50, 0.24), 0 0 28px rgba(0, 0, 0, 0.75);
+}
+
 .water-status[data-state="warning"] {
   border-color: rgba(238, 174, 87, 0.86);
   box-shadow: 0 0 16px rgba(238, 132, 58, 0.24);
