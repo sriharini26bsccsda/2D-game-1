@@ -394,6 +394,7 @@
   const pauseButton = document.getElementById("game-pause");
   const pauseOverlay = document.getElementById("pause-overlay");
   const resumeButton = document.getElementById("resume-game");
+  const restartButton = document.getElementById("restart-game");
   const volumeSlider = document.getElementById("bell-volume");
   const volumeOutput = document.getElementById("bell-volume-value");
   const player = {
@@ -425,6 +426,12 @@
       return;
     }
 
+    if (event.code === "KeyR" && !event.repeat) {
+      event.preventDefault();
+      restartCurrentLevel();
+      return;
+    }
+
     if ((event.code === "KeyP" || event.code === "Escape") && !event.repeat) {
       event.preventDefault();
       togglePause();
@@ -434,7 +441,12 @@
     if (gamePaused) {
       if (event.code === "Tab") {
         event.preventDefault();
-        resumeButton.focus();
+        const pauseControls = [resumeButton, restartButton];
+        const focusedIndex = pauseControls.indexOf(document.activeElement);
+        const nextIndex = event.shiftKey
+          ? (focusedIndex <= 0 ? pauseControls.length - 1 : focusedIndex - 1)
+          : (focusedIndex >= pauseControls.length - 1 ? 0 : focusedIndex + 1);
+        pauseControls[nextIndex].focus();
       } else if (event.code === "KeyM" && !event.repeat) {
         event.preventDefault();
         toggleBellMute();
@@ -509,6 +521,7 @@
   muteButton.addEventListener("click", toggleBellMute);
   pauseButton.addEventListener("click", togglePause);
   resumeButton.addEventListener("click", () => setGamePaused(false));
+  restartButton.addEventListener("click", restartCurrentLevel);
   continueLevelButton.addEventListener("click", continueToNextLevel);
   replayLevelButton.addEventListener("click", replayCurrentLevel);
   volumeSlider.addEventListener("input", () => {
@@ -1496,6 +1509,13 @@
     } else {
       enterLevelTwo();
     }
+  }
+
+  function restartCurrentLevel() {
+    if (gamePaused) {
+      setGamePaused(false);
+    }
+    replayCurrentLevel();
   }
 
   function awardCorrectBellStrike(sequencePosition) {
@@ -2572,6 +2592,19 @@
   }
 
   let lastTime = null;
+  let renderFrameRequest = null;
+
+  function scheduleRender() {
+    if (renderFrameRequest !== null) {
+      return;
+    }
+
+    renderFrameRequest = requestAnimationFrame((timestamp) => {
+      renderFrameRequest = null;
+      render(timestamp);
+    });
+  }
+
   function render(timestamp) {
     const deltaSeconds = lastTime === null ? 0 : Math.min((timestamp - lastTime) / 1000, 0.05);
     lastTime = timestamp;
@@ -2613,8 +2646,8 @@
     drawControls();
     drawHazardWarning(gameTime);
 
-    requestAnimationFrame(render);
+    scheduleRender();
   }
 
-  requestAnimationFrame(render);
+  scheduleRender();
 })();
