@@ -8,11 +8,38 @@
   const PLAYER_WIDTH = 32;
   const PLAYER_HEIGHT = 48;
   const PLAYER_GROUND_Y = HEIGHT - 163;
+  const SLAG_CHANNEL_Y = 588;
+  const SLAG_HAZARD = {
+    x: 0,
+    y: SLAG_CHANNEL_Y + 4,
+    width: WIDTH,
+    height: 54
+  };
+  const HAZARDS = [SLAG_HAZARD];
   const GRAVITY = 1450;
   const JUMP_SPEED = 520;
   const MAX_RUN_SPEED = 220;
+  const SAFE_WALKWAYS = [
+    { x: 0, width: 380 },
+    { x: 450, width: 370 },
+    { x: 870, width: 410 }
+  ];
+  const WALKWAY_GAPS = SAFE_WALKWAYS.slice(0, -1).map((walkway, index) => ({
+    x: walkway.x + walkway.width,
+    width: SAFE_WALKWAYS[index + 1].x - walkway.x - walkway.width
+  }));
+  const HAZARD_WARNING_ZONES = WALKWAY_GAPS.map((gap) => ({
+    x: gap.x - 64,
+    y: PLAYER_GROUND_Y - 20,
+    width: gap.width + 128,
+    height: SLAG_HAZARD.y - PLAYER_GROUND_Y + 20
+  }));
   const PLATFORMS = [
-    { x: 0, y: PLAYER_GROUND_Y, width: WIDTH, height: HEIGHT - PLAYER_GROUND_Y },
+    ...SAFE_WALKWAYS.map((walkway) => ({
+      ...walkway,
+      y: PLAYER_GROUND_Y,
+      height: HEIGHT - PLAYER_GROUND_Y
+    })),
     { x: 106, y: 489, width: 300, height: 8, oneWay: true },
     { x: 490, y: 489, width: 300, height: 8, oneWay: true },
     { x: 874, y: 489, width: 300, height: 8, oneWay: true }
@@ -24,6 +51,12 @@
     size: 1 + (index % 3) * 0.45,
     phase: index * 1.71
   }));
+  const slagParticles = Array.from({ length: 26 }, (_, index) => ({
+    x: (index * 173 + 49) % WIDTH,
+    phase: index * 13.7,
+    speed: 0.018 + (index % 4) * 0.004,
+    size: 1 + (index % 3) * 0.45
+  }));
   const player = {
     x: WIDTH / 2,
     y: PLAYER_GROUND_Y - PLAYER_HEIGHT,
@@ -34,6 +67,7 @@
     motionState: "grounded",
     onGround: true,
     jumpRequested: false,
+    hazardContactTimer: 0,
     animationTime: 0,
     strikeTimer: 0
   };
@@ -385,8 +419,21 @@
     }
   }
 
+  function drawWalkwayHazardGaps() {
+    const pit = ctx.createLinearGradient(0, PLAYER_GROUND_Y - 6, 0, SLAG_HAZARD.y);
+    pit.addColorStop(0, "#090d0e");
+    pit.addColorStop(1, "#17110e");
+    for (const gap of WALKWAY_GAPS) {
+      rect(gap.x, PLAYER_GROUND_Y - 6, gap.width, SLAG_HAZARD.y - PLAYER_GROUND_Y + 6, pit);
+      rect(gap.x - 3, PLAYER_GROUND_Y - 8, 3, 21, "#9a7950");
+      rect(gap.x + gap.width, PLAYER_GROUND_Y - 8, 3, 21, "#9a7950");
+      rect(gap.x - 3, PLAYER_GROUND_Y - 8, 6, 3, "#c29b5d");
+      rect(gap.x + gap.width - 3, PLAYER_GROUND_Y - 8, 6, 3, "#c29b5d");
+    }
+  }
+
   function drawSlagChannel(time) {
-    const channelY = 588;
+    const channelY = SLAG_CHANNEL_Y;
     const channelH = 56;
     rect(0, channelY - 9, WIDTH, 8, "#514b3d");
     rect(0, channelY - 2, WIDTH, channelH + 10, "#0d1110");
@@ -426,6 +473,25 @@
     spill.addColorStop(0, "rgba(255, 91, 28, 0)");
     spill.addColorStop(1, "rgba(255, 91, 28, 0.16)");
     rect(0, 559, WIDTH, 34, spill);
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const particle of slagParticles) {
+      const rise = (time * particle.speed + particle.phase) % 46;
+      const x = (particle.x + time * particle.speed * 0.8) % WIDTH;
+      const y = SLAG_HAZARD.y + 7 - rise;
+      const alpha = Math.max(0.08, 1 - rise / 48);
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(x, y, particle.size + 2, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255, 112, 39, 0.28)";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, y, particle.size, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffd47a";
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawForegroundMachinery() {
@@ -515,6 +581,26 @@
       first.y + first.height > second.y;
   }
 
+  function checkHazardContact() {
+    const playerBounds = getPlayerBounds();
+    if (!HAZARDS.some((hazard) => rectanglesOverlap(playerBounds, hazard))) {
+      return;
+    }
+
+    player.hazardContactTimer = 1.5;
+    player.x = WIDTH / 2;
+    player.y = PLAYER_GROUND_Y - PLAYER_HEIGHT;
+    player.vx = 0;
+    player.vy = 0;
+    player.onGround = true;
+    player.jumpRequested = false;
+  }
+
+  function isHazardApproaching() {
+    const playerBounds = getPlayerBounds();
+    return HAZARD_WARNING_ZONES.some((zone) => rectanglesOverlap(playerBounds, zone));
+  }
+
   function resolveHorizontalCollisions(movement) {
     const previousX = player.x;
     player.x = Math.max(
@@ -579,6 +665,7 @@
   }
 
   function updatePlayer(deltaSeconds) {
+    player.hazardContactTimer = Math.max(0, player.hazardContactTimer - deltaSeconds);
     const movingLeft = pressedKeys.has("ArrowLeft") || pressedKeys.has("KeyA");
     const movingRight = pressedKeys.has("ArrowRight") || pressedKeys.has("KeyD");
     const direction = Number(movingRight) - Number(movingLeft);
@@ -612,6 +699,7 @@
       player.y += player.vy * deltaSeconds;
     }
     resolveVerticalCollisions(previousY);
+    checkHazardContact();
 
     player.strikeTimer = Math.max(0, player.strikeTimer - deltaSeconds);
     player.motionState = player.onGround ? "grounded" : "airborne";
@@ -724,6 +812,42 @@
     ctx.restore();
   }
 
+  function drawHazardWarning(time) {
+    const contact = player.hazardContactTimer > 0;
+    if (!contact && !isHazardApproaching()) {
+      return;
+    }
+
+    const pulse = 0.72 + Math.sin(time / 100) * 0.12;
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = contact ? "rgba(91, 24, 15, 0.94)" : "rgba(66, 42, 17, 0.93)";
+    ctx.fillRect(366, 88, 548, 42);
+    ctx.strokeStyle = contact ? "#ff7745" : "#efb653";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(366, 88, 548, 42);
+    ctx.beginPath();
+    ctx.moveTo(389, 120);
+    ctx.lineTo(400, 98);
+    ctx.lineTo(411, 120);
+    ctx.closePath();
+    ctx.fillStyle = "#ffb94e";
+    ctx.fill();
+    ctx.fillStyle = "#31190e";
+    ctx.font = "700 14px Segoe UI, Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("!", 400, 113);
+    ctx.fillStyle = "#ffe1aa";
+    ctx.font = "700 13px Segoe UI, Arial, sans-serif";
+    ctx.fillText(
+      contact ? "SLAG CONTACT - RETURNED TO SAFE WALKWAY" : "WARNING - MOLTEN SLAG AHEAD",
+      650,
+      109
+    );
+    ctx.restore();
+  }
+
   let lastTime = 0;
   function render(timestamp) {
     const deltaSeconds = lastTime === 0 ? 0 : Math.min((timestamp - lastTime) / 1000, 0.05);
@@ -734,12 +858,14 @@
     drawPipesAndGauges(timestamp);
     drawFurnaces(timestamp);
     drawPlatforms();
+    drawWalkwayHazardGaps();
     drawSlagChannel(timestamp);
     drawForegroundMachinery();
     drawEmbers(deltaSeconds);
     drawAtmosphere();
     drawPlayer();
     drawControls();
+    drawHazardWarning(timestamp);
 
     requestAnimationFrame(render);
   }
