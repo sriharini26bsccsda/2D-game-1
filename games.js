@@ -3,6 +3,59 @@
 (() => {
   const canvas = document.getElementById("foundry");
   const ctx = canvas.getContext("2d", { alpha: false });
+  function createParticleSprite(kind) {
+    const sprite = document.createElement("canvas");
+    sprite.width = 48;
+    sprite.height = 48;
+    const spriteContext = sprite.getContext("2d");
+    if (!spriteContext) {
+      throw new Error(`Could not create the ${kind} particle sprite.`);
+    }
+
+    const glow = spriteContext.createRadialGradient(24, 24, 1, 24, 24, 23);
+    if (kind === "smoke") {
+      glow.addColorStop(0, "rgba(191, 184, 170, 0.3)");
+      glow.addColorStop(0.42, "rgba(117, 121, 118, 0.19)");
+      glow.addColorStop(1, "rgba(76, 80, 78, 0)");
+      spriteContext.fillStyle = glow;
+      spriteContext.fillRect(0, 0, 48, 48);
+    } else {
+      glow.addColorStop(0, "rgba(255, 247, 190, 1)");
+      glow.addColorStop(0.2, "rgba(255, 208, 105, 0.9)");
+      glow.addColorStop(0.55, "rgba(255, 119, 43, 0.42)");
+      glow.addColorStop(1, "rgba(255, 87, 30, 0)");
+      spriteContext.fillStyle = glow;
+      spriteContext.fillRect(0, 0, 48, 48);
+      if (kind === "sparkle") {
+        spriteContext.strokeStyle = "rgba(255, 247, 198, 0.95)";
+        spriteContext.lineWidth = 1.5;
+        spriteContext.beginPath();
+        spriteContext.moveTo(24, 13);
+        spriteContext.lineTo(24, 35);
+        spriteContext.moveTo(13, 24);
+        spriteContext.lineTo(35, 24);
+        spriteContext.stroke();
+      }
+    }
+    return sprite;
+  }
+
+  const SMOKE_SPRITE = createParticleSprite("smoke");
+  const SPARKLE_SPRITE = createParticleSprite("sparkle");
+  const GLOW_SPRITE = createParticleSprite("glow");
+  const moltenGlowSprite = document.createElement("canvas");
+  moltenGlowSprite.width = 32;
+  moltenGlowSprite.height = 96;
+  const moltenGlowContext = moltenGlowSprite.getContext("2d");
+  if (!moltenGlowContext) {
+    throw new Error("Could not create the molten-slag glow sprite.");
+  }
+  const moltenGlow = moltenGlowContext.createLinearGradient(0, 0, 0, 96);
+  moltenGlow.addColorStop(0, "rgba(255, 104, 35, 0)");
+  moltenGlow.addColorStop(0.5, "rgba(255, 117, 38, 0.2)");
+  moltenGlow.addColorStop(1, "rgba(255, 75, 24, 0)");
+  moltenGlowContext.fillStyle = moltenGlow;
+  moltenGlowContext.fillRect(0, 0, 32, 96);
   const WIDTH = 1280;
   const HEIGHT = 720;
   const PLAYER_WIDTH = 32;
@@ -73,6 +126,30 @@
     size: 1 + (index % 3) * 0.45,
     phase: index * 1.71
   }));
+  const FURNACE_VENTS = [
+    { x: 169, y: 242 },
+    { x: 463, y: 211 },
+    { x: 804, y: 231 },
+    { x: 1092, y: 255 }
+  ];
+  const furnaceSmoke = Array.from({ length: 32 }, (_, index) => ({
+    vent: FURNACE_VENTS[index % FURNACE_VENTS.length],
+    phase: index * 0.137,
+    scale: 0.75 + (index % 5) * 0.12
+  }));
+  const gateParticles = Array.from({ length: 40 }, () => ({
+    active: false,
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    life: 0,
+    maxLife: 1,
+    size: 1
+  }));
+  let gateParticleCursor = 0;
+  let gateParticleTimer = 0;
+  let gateParticleSeed = 0;
   const slagParticles = Array.from({ length: 26 }, (_, index) => ({
     x: (index * 173 + 49) % WIDTH,
     phase: index * 13.7,
@@ -522,6 +599,20 @@
     drawFurnace(969, 255, 245, 246, 1, time);
   }
 
+  function drawFurnaceSmoke(time) {
+    ctx.save();
+    for (const particle of furnaceSmoke) {
+      const phase = (time / 4200 + particle.phase) % 1;
+      const rise = phase * 94;
+      const size = (13 + phase * 24) * particle.scale;
+      const x = particle.vent.x + Math.sin(time / 650 + particle.phase * 9) * (5 + phase * 14);
+      const y = particle.vent.y - rise;
+      ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.58;
+      ctx.drawImage(SMOKE_SPRITE, x - size, y - size, size * 2, size * 2);
+    }
+    ctx.restore();
+  }
+
   function drawPipesAndGauges(time) {
     const pipe = "#4a4b45";
     const pipeEdge = "#777363";
@@ -723,16 +814,56 @@
   }
 
   function updateAcousticGate(deltaSeconds) {
-    if (ACOUSTIC_GATE.state !== "opening") {
-      return;
+    if (ACOUSTIC_GATE.state === "opening") {
+      ACOUSTIC_GATE.openProgress = Math.min(1, ACOUSTIC_GATE.openProgress + deltaSeconds / 1.5);
+      ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
+      if (ACOUSTIC_GATE.openProgress === 1) {
+        ACOUSTIC_GATE.state = "unlocked";
+        updateGateStatus();
+        updatePuzzlePanel("Tune complete - acoustic gate unlocked!", "solved");
+      }
     }
 
-    ACOUSTIC_GATE.openProgress = Math.min(1, ACOUSTIC_GATE.openProgress + deltaSeconds / 1.5);
-    ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
-    if (ACOUSTIC_GATE.openProgress === 1) {
-      ACOUSTIC_GATE.state = "unlocked";
-      updateGateStatus();
-      updatePuzzlePanel("Tune complete - acoustic gate unlocked!", "solved");
+    if (ACOUSTIC_GATE.state === "opening") {
+      gateParticleTimer -= deltaSeconds;
+      if (gateParticleTimer <= 0) {
+        spawnGateOpeningParticles(3);
+        gateParticleTimer += 0.12;
+      }
+    } else {
+      gateParticleTimer = 0;
+    }
+
+    for (const particle of gateParticles) {
+      if (!particle.active) {
+        continue;
+      }
+      particle.x += particle.vx * deltaSeconds;
+      particle.y += particle.vy * deltaSeconds;
+      particle.vy -= 10 * deltaSeconds;
+      particle.life -= deltaSeconds;
+      if (particle.life <= 0) {
+        particle.active = false;
+      }
+    }
+  }
+
+  function spawnGateOpeningParticles(count) {
+    const doorBottom = ACOUSTIC_GATE.y + ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
+    for (let index = 0; index < count; index += 1) {
+      gateParticleSeed += 1;
+      const particleSeed = gateParticleSeed;
+      const particle = gateParticles[gateParticleCursor];
+      gateParticleCursor = (gateParticleCursor + 1) % gateParticles.length;
+      const spread = ((particleSeed * 37) % 101) / 100;
+      particle.active = true;
+      particle.x = ACOUSTIC_GATE.x + 8 + spread * (ACOUSTIC_GATE.width - 16);
+      particle.y = doorBottom - ((particleSeed * 19) % 18);
+      particle.vx = Math.sin(particleSeed * 2.17) * 34;
+      particle.vy = -18 - (particleSeed % 5) * 8;
+      particle.maxLife = 0.65 + (particleSeed % 4) * 0.12;
+      particle.life = particle.maxLife;
+      particle.size = 3 + (particleSeed % 3);
     }
   }
 
@@ -931,6 +1062,7 @@
       puzzleSolved = true;
       ACOUSTIC_GATE.state = "opening";
       ACOUSTIC_GATE.openProgress = 0;
+      gateParticleTimer = 0;
       ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height;
       updateGateStatus();
       if (!completionRewardGranted) {
@@ -981,13 +1113,18 @@
       if (bell.ringTimer > 0) {
         bell.swingElapsed += deltaSeconds;
       }
+      let activeParticles = 0;
       for (const particle of bell.particles) {
         particle.x += particle.vx * deltaSeconds;
         particle.y += particle.vy * deltaSeconds;
         particle.vy += 68 * deltaSeconds;
         particle.life -= deltaSeconds;
+        if (particle.life > 0) {
+          bell.particles[activeParticles] = particle;
+          activeParticles += 1;
+        }
       }
-      bell.particles = bell.particles.filter((particle) => particle.life > 0);
+      bell.particles.length = activeParticles;
       const nearby = bell === nearbyBell;
       bell.state = bell.ringTimer > 0
         ? "ringing"
@@ -1084,14 +1221,8 @@
         ctx.globalCompositeOperation = "lighter";
         for (const particle of bell.particles) {
           ctx.globalAlpha = particle.life / particle.maxLife;
-          ctx.beginPath();
-          ctx.arc(particle.x, particle.y, particle.size + 2.5, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(255, 126, 40, 0.32)";
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
-          ctx.fillStyle = "#ffe09a";
-          ctx.fill();
+          const size = particle.size * 3;
+          ctx.drawImage(SPARKLE_SPRITE, particle.x - size, particle.y - size, size * 2, size * 2);
         }
         ctx.restore();
       }
@@ -1251,15 +1382,15 @@
       const y = SLAG_HAZARD.y + 7 - rise;
       const alpha = Math.max(0.08, 1 - rise / 48);
       ctx.globalAlpha = alpha;
-      ctx.beginPath();
-      ctx.arc(x, y, particle.size + 2, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(255, 112, 39, 0.28)";
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(x, y, particle.size, 0, Math.PI * 2);
-      ctx.fillStyle = "#ffd47a";
-      ctx.fill();
+      const size = particle.size * 5 + 6;
+      ctx.drawImage(GLOW_SPRITE, x - size / 2, y - size / 2, size, size);
     }
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    ctx.globalAlpha = 0.72 + Math.sin(time / 360) * 0.1;
+    ctx.drawImage(moltenGlowSprite, 0, channelY - 30, WIDTH, 90);
     ctx.restore();
   }
 
@@ -1388,6 +1519,20 @@
     }
   }
 
+  function drawGateParticles() {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const particle of gateParticles) {
+      if (!particle.active) {
+        continue;
+      }
+      ctx.globalAlpha = particle.life / particle.maxLife;
+      const size = particle.size * 2.5;
+      ctx.drawImage(SPARKLE_SPRITE, particle.x - size, particle.y - size, size * 2, size * 2);
+    }
+    ctx.restore();
+  }
+
   function drawCheckpoint(time) {
     const color = CHECKPOINT.active ? "#8cf0b7" : "#eab45f";
     const pulse = 0.72 + Math.sin(time / 190) * 0.18;
@@ -1433,10 +1578,8 @@
       }
       const alpha = 0.25 + (Math.sin(ember.phase + ember.y * 0.05) + 1) * 0.25;
       ctx.globalAlpha = alpha;
-      ctx.beginPath();
-      ctx.arc(ember.x, ember.y, ember.size, 0, Math.PI * 2);
-      ctx.fillStyle = "#ff9b43";
-      ctx.fill();
+      const size = ember.size * 5 + 2;
+      ctx.drawImage(GLOW_SPRITE, ember.x - size / 2, ember.y - size / 2, size, size);
     }
     ctx.restore();
   }
@@ -1487,6 +1630,7 @@
     completionRewardGranted = snapshot.completionRewardGranted;
     ACOUSTIC_GATE.state = snapshot.gateState;
     ACOUSTIC_GATE.openProgress = snapshot.gateOpenProgress;
+    gateParticleTimer = 0;
     ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
     updateGateStatus();
     acousticWaves.length = 0;
@@ -1855,12 +1999,14 @@
     drawBackground(gameTime);
     drawPipesAndGauges(gameTime);
     drawFurnaces(gameTime);
+    drawFurnaceSmoke(gameTime);
     drawBells(gameTime);
     drawPlatforms();
     drawWalkwayHazardGaps();
     drawSlagChannel(gameTime);
     drawForegroundMachinery();
     drawAcousticGate(gameTime);
+    drawGateParticles();
     drawCheckpoint(gameTime);
     drawEmbers(gamePaused ? 0 : deltaSeconds);
     drawAtmosphere();
