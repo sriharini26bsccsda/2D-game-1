@@ -68,7 +68,7 @@
     try {
       const saved = window.localStorage.getItem(LEVEL_PROGRESS_KEY);
       if (saved === null) {
-        return { completedLevels: [], highestUnlockedLevel: 1, score: 0 };
+        return { completedLevels: [], highestUnlockedLevel: 1, score: 0, levelStats: {} };
       }
 
       const progress = JSON.parse(saved);
@@ -81,21 +81,67 @@
       ) {
         throw new Error("Stored level progress has an invalid format.");
       }
+      const levelStats = {};
+      if (progress.levelStats !== undefined) {
+        if (
+          !progress.levelStats ||
+          typeof progress.levelStats !== "object" ||
+          Array.isArray(progress.levelStats)
+        ) {
+          throw new Error("Stored level results have an invalid format.");
+        }
+        for (const level of [1, 2]) {
+          const stats = progress.levelStats[level];
+          if (stats === undefined) {
+            continue;
+          }
+          if (
+            !stats ||
+            !Number.isInteger(stats.score) ||
+            stats.score < 0 ||
+            !Number.isInteger(stats.accuracy) ||
+            stats.accuracy < 0 ||
+            stats.accuracy > 100 ||
+            !Number.isFinite(stats.completionSeconds) ||
+            stats.completionSeconds < 0 ||
+            !Number.isInteger(stats.attempts) ||
+            stats.attempts < 0 ||
+            !Number.isInteger(stats.correctInputs) ||
+            stats.correctInputs < 0 ||
+            stats.correctInputs > stats.attempts
+          ) {
+            throw new Error(`Stored Level ${level} results have an invalid format.`);
+          }
+          levelStats[level] = {
+            score: stats.score,
+            accuracy: stats.accuracy,
+            completionSeconds: stats.completionSeconds,
+            attempts: stats.attempts,
+            correctInputs: stats.correctInputs
+          };
+        }
+      }
+      const completedLevels = progress.completedLevels.filter(
+        (level) => Number.isInteger(level) && level >= 1 && level <= 2
+      );
       return {
-        completedLevels: progress.completedLevels.filter(
-          (level) => Number.isInteger(level) && level >= 1 && level <= 2
+        completedLevels,
+        highestUnlockedLevel: Math.max(
+          1,
+          Math.min(2, Math.max(progress.highestUnlockedLevel, completedLevels.includes(1) ? 2 : 1))
         ),
-        highestUnlockedLevel: Math.max(1, Math.min(2, progress.highestUnlockedLevel)),
-        score: progress.score || 0
+        score: progress.score || 0,
+        levelStats
       };
     } catch (error) {
       console.error("Could not load foundry level progress.", error);
-      return { completedLevels: [], highestUnlockedLevel: 1, score: 0 };
+      return { completedLevels: [], highestUnlockedLevel: 1, score: 0, levelStats: {} };
     }
   }
 
   const savedProgress = loadLevelProgress();
   const completedLevels = new Set(savedProgress.completedLevels);
+  const levelStats = savedProgress.levelStats;
   let highestUnlockedLevel = savedProgress.highestUnlockedLevel;
   const savedScore = savedProgress.score;
   let currentLevel = 1;
@@ -181,7 +227,6 @@
     height: ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress)
   };
   const SOLID_COLLIDERS = [...PLATFORMS, ACOUSTIC_GATE_COLLIDER];
-  const LEVEL_TWO_SOLID_COLLIDERS = [...LEVEL_TWO_PLATFORMS, ACOUSTIC_GATE_COLLIDER];
   const acousticWaves = [];
   const CHECKPOINT = {
     x: 78,
@@ -255,6 +300,12 @@
   let puzzleSolved = levelComplete;
   let completionRewardGranted = levelComplete;
   let currentScore = savedScore;
+  const initialLevelStats = levelStats[1];
+  let puzzleAttempts = levelComplete && initialLevelStats ? initialLevelStats.attempts : 0;
+  let correctBellInputs = levelComplete && initialLevelStats ? initialLevelStats.correctInputs : 0;
+  let levelElapsedSeconds = levelComplete && initialLevelStats
+    ? initialLevelStats.completionSeconds
+    : 0;
   let gamePaused = false;
   let gameTime = 0;
   const scoredSequencePositions = new Set();
@@ -287,8 +338,12 @@
   const levelResultKicker = document.getElementById("level-result-kicker");
   const levelResultTitle = document.getElementById("level-result-title");
   const levelResultCopy = document.getElementById("level-result-copy");
+  const levelResultScore = document.getElementById("level-result-score");
+  const levelResultAccuracy = document.getElementById("level-result-accuracy");
+  const levelResultTime = document.getElementById("level-result-time");
   const levelSaveStatus = document.getElementById("level-save-status");
   const continueLevelButton = document.getElementById("continue-level");
+  const replayLevelButton = document.getElementById("replay-level");
   const checkpointFeedback = document.getElementById("checkpoint-feedback");
   const TUTORIAL_STEPS = [
     {
@@ -455,6 +510,7 @@
   pauseButton.addEventListener("click", togglePause);
   resumeButton.addEventListener("click", () => setGamePaused(false));
   continueLevelButton.addEventListener("click", continueToNextLevel);
+  replayLevelButton.addEventListener("click", replayCurrentLevel);
   volumeSlider.addEventListener("input", () => {
     bellVolume = Number(volumeSlider.value);
     updateBellAudioOutput();
@@ -1131,14 +1187,36 @@
     gateStatus.dataset.state = ACOUSTIC_GATE.state;
   }
 
+  function getPuzzleAccuracy() {
+    return puzzleAttempts === 0
+      ? 100
+      : Math.round((correctBellInputs / puzzleAttempts) * 100);
+  }
+
+  function formatCompletionTime(seconds) {
+    const wholeSeconds = Math.floor(seconds);
+    const minutes = Math.floor(wholeSeconds / 60);
+    const remainder = wholeSeconds % 60;
+    const tenths = Math.floor((seconds - wholeSeconds) * 10);
+    return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}.${tenths}`;
+  }
+
   function persistLevelProgress() {
+    levelStats[currentLevel] = {
+      score: currentScore,
+      accuracy: getPuzzleAccuracy(),
+      completionSeconds: Math.round(levelElapsedSeconds * 10) / 10,
+      attempts: puzzleAttempts,
+      correctInputs: correctBellInputs
+    };
     try {
       window.localStorage.setItem(
         LEVEL_PROGRESS_KEY,
         JSON.stringify({
           completedLevels: Array.from(completedLevels).sort((first, second) => first - second),
           highestUnlockedLevel,
-          score: currentScore
+          score: currentScore,
+          levelStats
         })
       );
       return true;
@@ -1150,19 +1228,28 @@
 
   function showLevelCompletion() {
     const levelName = currentLevel === 1 ? "Lower Smelting Hall" : "Upper Foundry";
+    const stats = levelStats[currentLevel] || {
+      score: currentScore,
+      accuracy: getPuzzleAccuracy(),
+      completionSeconds: levelElapsedSeconds
+    };
     levelResultKicker.textContent = `LEVEL 0${currentLevel} COMPLETE`;
     levelResultTitle.textContent = `${levelName} Cleared`;
-    if (currentLevel === 1 && completedLevels.has(2)) {
+    levelResultScore.textContent = stats.score.toLocaleString();
+    levelResultAccuracy.textContent = `${stats.accuracy}%`;
+    levelResultTime.textContent = formatCompletionTime(stats.completionSeconds);
+    if (currentLevel === 2) {
+      levelResultCopy.textContent = "The Upper Foundry route is clear. You can replay this level anytime.";
+      continueLevelButton.textContent = "NO NEXT LEVEL";
+    } else if (completedLevels.has(2)) {
       levelResultCopy.textContent = "Level 2 is unlocked and complete. Continue to replay the Upper Foundry.";
       continueLevelButton.textContent = "REPLAY UPPER FOUNDRY";
     } else {
-      levelResultCopy.textContent = currentLevel === 1
-        ? "Level 2 is unlocked. Continue into the Upper Foundry."
-        : "The Upper Foundry route is clear. You can replay this level anytime.";
-      continueLevelButton.textContent = currentLevel === 1
-        ? "CONTINUE TO LEVEL 2"
-        : "REPLAY UPPER FOUNDRY";
+      levelResultCopy.textContent = "Level 2 is unlocked. Continue into the Upper Foundry.";
+      continueLevelButton.textContent = "CONTINUE TO LEVEL 2";
     }
+    replayLevelButton.textContent = `REPLAY LEVEL 0${currentLevel}`;
+    continueLevelButton.disabled = currentLevel > 1;
     levelCompleteOverlay.hidden = false;
     levelResultTitle.focus();
   }
@@ -1177,6 +1264,10 @@
     if (currentLevel === 1) {
       highestUnlockedLevel = Math.max(highestUnlockedLevel, 2);
     }
+    updatePuzzlePanel(
+      currentLevel === 1 ? "Lower Smelting Hall complete" : "Upper Foundry complete",
+      "solved"
+    );
     const saved = persistLevelProgress();
     levelSaveStatus.textContent = saved
       ? "PROGRESS SAVED"
@@ -1192,9 +1283,110 @@
     puzzleSolved = false;
     completionRewardGranted = false;
     puzzleFeedbackTimer = 0;
+    puzzleAttempts = 0;
+    correctBellInputs = 0;
+    levelElapsedSeconds = 0;
     puzzleSequence.textContent = CORRECT_BELL_SEQUENCE.join(" \u2192 ");
     updatePuzzlePanel("Ring the bells in order", "");
     updateScoreDisplay();
+  }
+
+  function enterLevelOne() {
+    currentLevel = 1;
+    levelComplete = false;
+    gamePaused = false;
+    pauseOverlay.hidden = true;
+    pauseButton.textContent = "PAUSE (P)";
+    pauseButton.setAttribute("aria-pressed", "false");
+    levelCompleteOverlay.hidden = true;
+    levelMarker.textContent = "LEVEL 01";
+    areaName.textContent = "LOWER SMELTING HALL";
+    puzzleTitle.textContent = "FOUNDRY CHIME";
+    canvas.setAttribute(
+      "aria-label",
+      "A dark underground foundry with glowing furnaces and molten channels"
+    );
+    TUTORIAL_STEPS[2].text = "Ring the bells in order. A wrong bell resets your progress, but you can try again.";
+    TUTORIAL_STEPS[2].sequence = "A \u2192 C \u2192 B";
+
+    ACOUSTIC_GATE.x = 1164;
+    ACOUSTIC_GATE.y = 302;
+    ACOUSTIC_GATE.width = 108;
+    ACOUSTIC_GATE.height = PLAYER_GROUND_Y - 302;
+    ACOUSTIC_GATE.state = "locked";
+    ACOUSTIC_GATE.openProgress = 0;
+    ACOUSTIC_GATE_COLLIDER.x = ACOUSTIC_GATE.x;
+    ACOUSTIC_GATE_COLLIDER.y = ACOUSTIC_GATE.y;
+    ACOUSTIC_GATE_COLLIDER.width = ACOUSTIC_GATE.width;
+    ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height;
+    setCollisionLayout(PLATFORMS, [SLAG_HAZARD], HAZARD_WARNING_ZONES);
+
+    const levelOneBellLayout = [
+      { x: 256, y: 395 },
+      { x: 640, y: 395 },
+      { x: 1024, y: 395 }
+    ];
+    for (let index = 0; index < bells.length; index += 1) {
+      const bell = bells[index];
+      const layout = levelOneBellLayout[index];
+      bell.x = layout.x;
+      bell.y = layout.y;
+      bell.zone = { x: bell.x - 72, y: 310, width: 144, height: 175 };
+      bell.state = "idle";
+      bell.ringTimer = 0;
+      bell.cooldownTimer = 0;
+      bell.swingElapsed = 0;
+      bell.vibrationTimer = 0;
+      bell.waveTimer = 0;
+      bell.particles.length = 0;
+    }
+    resetBellPuzzle(["A", "C", "B"]);
+    updateGateStatus();
+
+    const levelOneVentLayout = [
+      { x: 169, y: 242 },
+      { x: 463, y: 211 },
+      { x: 804, y: 231 },
+      { x: 1092, y: 255 }
+    ];
+    for (let index = 0; index < FURNACE_VENTS.length; index += 1) {
+      FURNACE_VENTS[index].x = levelOneVentLayout[index].x;
+      FURNACE_VENTS[index].y = levelOneVentLayout[index].y;
+    }
+
+    CHECKPOINT.x = 78;
+    CHECKPOINT.y = PLAYER_GROUND_Y;
+    CHECKPOINT.active = false;
+    checkpointPuzzleSnapshot = capturePuzzleState();
+    checkpointFeedback.hidden = true;
+    checkpointFeedbackTimer = 0;
+    respawnPosition = { x: 78, y: PLAYER_GROUND_Y - PLAYER_HEIGHT };
+    player.x = respawnPosition.x;
+    player.y = respawnPosition.y;
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.state = "idle";
+    player.motionState = "grounded";
+    player.onGround = true;
+    player.jumpRequested = false;
+    player.hazardContactTimer = 0;
+    player.nearbyBellId = null;
+    player.animationTime = 0;
+    player.strikeTimer = 0;
+    pressedKeys.clear();
+
+    for (let index = 0; index < gateParticles.length; index += 1) {
+      gateParticles[index].active = false;
+    }
+    gateParticleCursor = 0;
+    gateParticleTimer = 0;
+    acousticWaves.length = 0;
+    gameTime = 0;
+    tutorialPanel.hidden = true;
+    tutorialOpenButton.hidden = false;
+    levelSaveStatus.textContent = "";
+    pauseButton.focus();
   }
 
   function enterLevelTwo() {
@@ -1290,11 +1482,20 @@
     gameTime = 0;
     tutorialPanel.hidden = true;
     tutorialOpenButton.hidden = false;
+    levelSaveStatus.textContent = "";
     pauseButton.focus();
   }
 
   function continueToNextLevel() {
     enterLevelTwo();
+  }
+
+  function replayCurrentLevel() {
+    if (currentLevel === 1) {
+      enterLevelOne();
+    } else {
+      enterLevelTwo();
+    }
   }
 
   function awardCorrectBellStrike(sequencePosition) {
@@ -1369,6 +1570,7 @@
       return "ignored";
     }
 
+    puzzleAttempts += 1;
     const expectedBell = CORRECT_BELL_SEQUENCE[sequenceProgress];
     if (bellId !== expectedBell) {
       playerBellInputs.length = 0;
@@ -1379,6 +1581,7 @@
     }
 
     const sequencePosition = sequenceProgress;
+    correctBellInputs += 1;
     playerBellInputs.push(bellId);
     sequenceProgress = playerBellInputs.length;
     awardCorrectBellStrike(sequencePosition);
@@ -2374,6 +2577,7 @@
     lastTime = timestamp;
     if (!gamePaused && !levelComplete) {
       gameTime += deltaSeconds * 1000;
+      levelElapsedSeconds += deltaSeconds;
       updatePlayer(deltaSeconds);
       updateBells(deltaSeconds);
       updatePuzzle(deltaSeconds);

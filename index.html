@@ -30,8 +30,16 @@
           <p id="level-result-kicker" class="transition-kicker">LEVEL COMPLETE</p>
           <h2 id="level-result-title" tabindex="-1">Lower Smelting Hall Cleared</h2>
           <p id="level-result-copy">Level 2 is now unlocked.</p>
+          <div class="completion-stats" aria-label="Level results">
+            <p><span>FINAL SCORE</span><strong id="level-result-score">0</strong></p>
+            <p><span>PUZZLE ACCURACY</span><strong id="level-result-accuracy">0%</strong></p>
+            <p><span>COMPLETION TIME</span><strong id="level-result-time">00:00.0</strong></p>
+          </div>
           <p id="level-save-status" class="progress-save-status" role="status" aria-live="polite"></p>
-          <button id="continue-level" type="button">CONTINUE TO LEVEL 2</button>
+          <div class="victory-actions">
+            <button id="replay-level" type="button">REPLAY LEVEL 1</button>
+            <button id="continue-level" type="button">CONTINUE TO LEVEL 2</button>
+          </div>
         </section>
       </div>
       <div class="touch-controls" aria-label="Touch controls">
