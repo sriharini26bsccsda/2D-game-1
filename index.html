@@ -39,6 +39,35 @@
         <input id="bell-volume" type="range" min="0" max="1" step="0.01" value="0.45" aria-label="Bell volume">
         <output id="bell-volume-value" for="bell-volume">45%</output>
       </div>
+      <section id="game-tutorial" class="tutorial-panel" aria-live="polite" aria-labelledby="tutorial-title">
+        <div id="tutorial-step-view">
+          <p class="tutorial-kicker">
+            <span>FOUNDRY FIELD GUIDE</span>
+            <span id="tutorial-step-count">STEP 1 OF 4</span>
+          </p>
+          <div class="tutorial-progress" aria-hidden="true">
+            <span id="tutorial-progress-fill"></span>
+          </div>
+          <h2 id="tutorial-title" tabindex="-1"></h2>
+          <p id="tutorial-copy"></p>
+          <p id="tutorial-sequence" class="tutorial-sequence" hidden></p>
+        </div>
+        <div id="tutorial-complete-view" hidden>
+          <p class="tutorial-kicker">FIELD GUIDE STATUS</p>
+          <h2 id="tutorial-completion-title" tabindex="-1"></h2>
+          <p id="tutorial-completion-copy"></p>
+        </div>
+        <div id="tutorial-navigation" class="tutorial-navigation">
+          <button id="tutorial-back" type="button">Back</button>
+          <button id="tutorial-skip" type="button">Skip</button>
+          <button id="tutorial-next" type="button">Next</button>
+        </div>
+        <div id="tutorial-completion-actions" class="tutorial-navigation" hidden>
+          <button id="tutorial-review" type="button">Review steps</button>
+          <button id="tutorial-close" type="button">Start playing</button>
+        </div>
+      </section>
+      <button id="tutorial-open" class="tutorial-open" type="button" hidden>HOW TO PLAY</button>
       <section id="bell-puzzle" class="puzzle-panel" aria-live="polite" aria-atomic="true">
         <p class="puzzle-title">FOUNDRY CHIME</p>
         <p class="puzzle-sequence">A <span>→</span> C <span>→</span> B</p>

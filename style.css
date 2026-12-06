@@ -239,7 +239,158 @@ canvas {
   color: #c4ed9e;
 }
 
+.tutorial-panel {
+  position: absolute;
+  z-index: 6;
+  top: 118px;
+  left: 24px;
+  width: min(345px, calc(100% - 48px));
+  padding: 15px 16px 13px;
+  border: 1px solid rgba(207, 165, 94, 0.72);
+  border-radius: 5px;
+  background: rgba(11, 14, 14, 0.96);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.58), 0 0 18px rgba(202, 111, 44, 0.12);
+  color: #d3c4a8;
+}
+
+.tutorial-panel[hidden],
+.tutorial-panel [hidden],
+.tutorial-open[hidden] {
+  display: none;
+}
+
+.tutorial-kicker {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: #d99a51;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+}
+
+.tutorial-kicker span:last-child {
+  color: #958870;
+  white-space: nowrap;
+}
+
+.tutorial-progress {
+  height: 3px;
+  margin-bottom: 12px;
+  background: #292b27;
+}
+
+.tutorial-progress span {
+  display: block;
+  width: 25%;
+  height: 100%;
+  background: #e6a14e;
+  transition: width 180ms ease-out;
+}
+
+.tutorial-panel h2 {
+  margin: 0 0 7px;
+  color: #f0d496;
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.tutorial-panel #tutorial-copy,
+.tutorial-panel #tutorial-completion-copy {
+  margin: 0;
+  color: #c3b79f;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tutorial-sequence {
+  margin: 11px 0 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(217, 165, 84, 0.36);
+  border-radius: 3px;
+  background: rgba(91, 61, 26, 0.26);
+  color: #ffda8b;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-align: center;
+}
+
+.tutorial-navigation {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.tutorial-navigation button,
+.tutorial-open {
+  padding: 6px 9px;
+  border: 1px solid rgba(184, 154, 102, 0.6);
+  border-radius: 3px;
+  background: #252522;
+  color: #ddc99f;
+  font: 600 10px "Segoe UI", Arial, sans-serif;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.tutorial-navigation button:hover,
+.tutorial-open:hover {
+  border-color: #e6a14e;
+  color: #fff0c4;
+}
+
+.tutorial-navigation button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.tutorial-navigation #tutorial-next,
+.tutorial-navigation #tutorial-close {
+  border-color: #b17a3d;
+  background: #49351f;
+  color: #ffe0a0;
+}
+
+.tutorial-panel.is-complete {
+  border-color: #86a96c;
+}
+
+.tutorial-panel.is-complete h2 {
+  color: #c4ed9e;
+}
+
+.tutorial-open {
+  position: absolute;
+  z-index: 6;
+  top: 112px;
+  left: 24px;
+  padding: 7px 10px;
+  background: rgba(12, 15, 15, 0.92);
+}
+
+.tutorial-navigation[hidden] {
+  display: none;
+}
+
 @media (max-aspect-ratio: 16 / 9) {
+  .tutorial-panel {
+    top: 8px;
+    left: 50%;
+    width: min(345px, calc(100% - 16px));
+    max-height: calc(100% - 16px);
+    overflow-y: auto;
+    padding: 10px 12px;
+    transform: translateX(-50%);
+  }
+
+  .tutorial-open {
+    top: 8px;
+    left: 8px;
+  }
+
   .scene {
     width: 100vw;
     height: auto;

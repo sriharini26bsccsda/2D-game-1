@@ -102,6 +102,45 @@
   const puzzlePanel = document.getElementById("bell-puzzle");
   const puzzleCount = document.getElementById("puzzle-count");
   const puzzleMessage = document.getElementById("puzzle-message");
+  const TUTORIAL_STEPS = [
+    {
+      title: "Move around the foundry",
+      text: "Walk with A / D or the arrow keys. On touch screens, use the arrow buttons. Press Space or the jump button to clear gaps above the molten slag."
+    },
+    {
+      title: "Approach and ring a bell",
+      text: "Move within a bell's range, then press E, J, or X. On touch screens, tap the note button. Strikes outside range do not count."
+    },
+    {
+      title: "Play the foundry tune",
+      text: "Ring the bells in order. A wrong bell resets your progress, but you can try again.",
+      sequence: "A \u2192 C \u2192 B"
+    },
+    {
+      title: "Open the acoustic gate",
+      text: "The correct tune sends a harmonic chord to the gate on the right. Wait for it to rise, then pass through."
+    }
+  ];
+  let tutorialStepIndex = 0;
+  let tutorialCompleted = false;
+  const tutorialPanel = document.getElementById("game-tutorial");
+  const tutorialStepView = document.getElementById("tutorial-step-view");
+  const tutorialStepCount = document.getElementById("tutorial-step-count");
+  const tutorialProgressFill = document.getElementById("tutorial-progress-fill");
+  const tutorialTitle = document.getElementById("tutorial-title");
+  const tutorialCopy = document.getElementById("tutorial-copy");
+  const tutorialSequence = document.getElementById("tutorial-sequence");
+  const tutorialCompleteView = document.getElementById("tutorial-complete-view");
+  const tutorialCompletionTitle = document.getElementById("tutorial-completion-title");
+  const tutorialCompletionCopy = document.getElementById("tutorial-completion-copy");
+  const tutorialNavigation = document.getElementById("tutorial-navigation");
+  const tutorialCompletionActions = document.getElementById("tutorial-completion-actions");
+  const tutorialBackButton = document.getElementById("tutorial-back");
+  const tutorialSkipButton = document.getElementById("tutorial-skip");
+  const tutorialNextButton = document.getElementById("tutorial-next");
+  const tutorialReviewButton = document.getElementById("tutorial-review");
+  const tutorialCloseButton = document.getElementById("tutorial-close");
+  const tutorialOpenButton = document.getElementById("tutorial-open");
   let audioContext;
   let masterGain;
   let bellVolume = 0.45;
@@ -130,6 +169,15 @@
   const movementKeys = new Set(["ArrowLeft", "ArrowRight", "KeyA", "KeyD"]);
 
   window.addEventListener("keydown", (event) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (
+      target &&
+      (target.closest("input, select, textarea, [contenteditable='true']") ||
+        (event.code === "Space" && target.closest("button")))
+    ) {
+      return;
+    }
+
     if (movementKeys.has(event.code) || event.code === "Space" || event.code === "KeyE") {
       event.preventDefault();
       if (movementKeys.has(event.code)) {
@@ -192,7 +240,38 @@
     bellVolume = Number(volumeSlider.value);
     updateBellAudioOutput();
   });
+  tutorialBackButton.addEventListener("click", () => {
+    tutorialStepIndex = Math.max(0, tutorialStepIndex - 1);
+    renderTutorialStep();
+    tutorialTitle.focus();
+  });
+  tutorialNextButton.addEventListener("click", () => {
+    if (tutorialStepIndex === TUTORIAL_STEPS.length - 1) {
+      finishTutorial(false);
+    } else {
+      tutorialStepIndex += 1;
+      renderTutorialStep();
+      tutorialTitle.focus();
+    }
+  });
+  tutorialSkipButton.addEventListener("click", () => finishTutorial(true));
+  tutorialReviewButton.addEventListener("click", () => {
+    tutorialStepIndex = 0;
+    renderTutorialStep();
+    tutorialTitle.focus();
+  });
+  tutorialCloseButton.addEventListener("click", () => {
+    tutorialPanel.hidden = true;
+    tutorialOpenButton.hidden = false;
+    tutorialOpenButton.focus();
+  });
+  tutorialOpenButton.addEventListener("click", () => {
+    tutorialStepIndex = 0;
+    renderTutorialStep();
+    tutorialTitle.focus();
+  });
   updateBellAudioControls();
+  renderTutorialStep();
 
   function rect(x, y, width, height, color) {
     ctx.fillStyle = color;
@@ -662,6 +741,52 @@
       void puzzlePanel.offsetWidth;
       puzzlePanel.classList.add("is-error-flash");
     }
+  }
+
+  function renderTutorialStep() {
+    const step = TUTORIAL_STEPS[tutorialStepIndex];
+    tutorialPanel.hidden = false;
+    tutorialOpenButton.hidden = true;
+    tutorialPanel.setAttribute("aria-labelledby", "tutorial-title");
+    tutorialPanel.classList.remove("is-complete");
+    tutorialPanel.dataset.state = "active";
+    tutorialPanel.dataset.completed = String(tutorialCompleted);
+    tutorialStepView.hidden = false;
+    tutorialCompleteView.hidden = true;
+    tutorialNavigation.hidden = false;
+    tutorialCompletionActions.hidden = true;
+    tutorialStepCount.textContent = `STEP ${tutorialStepIndex + 1} OF ${TUTORIAL_STEPS.length}`;
+    tutorialProgressFill.style.width = `${((tutorialStepIndex + 1) / TUTORIAL_STEPS.length) * 100}%`;
+    tutorialTitle.textContent = step.title;
+    tutorialCopy.textContent = step.text;
+    tutorialSequence.hidden = !step.sequence;
+    tutorialSequence.textContent = step.sequence || "";
+    tutorialBackButton.disabled = tutorialStepIndex === 0;
+    tutorialNextButton.textContent = tutorialStepIndex === TUTORIAL_STEPS.length - 1
+      ? "Finish"
+      : "Next";
+  }
+
+  function finishTutorial(skipped) {
+    if (!skipped) {
+      tutorialCompleted = true;
+    }
+
+    tutorialPanel.hidden = false;
+    tutorialPanel.classList.toggle("is-complete", !skipped);
+    tutorialPanel.dataset.state = skipped ? "skipped" : "completed";
+    tutorialPanel.dataset.completed = String(tutorialCompleted);
+    tutorialPanel.setAttribute("aria-labelledby", "tutorial-completion-title");
+    tutorialStepView.hidden = true;
+    tutorialCompleteView.hidden = false;
+    tutorialNavigation.hidden = true;
+    tutorialCompletionActions.hidden = false;
+    tutorialCompletionTitle.textContent = skipped ? "Guide skipped" : "Tutorial complete";
+    tutorialCompletionCopy.textContent = skipped
+      ? "You can explore now. Open How to Play anytime to review the controls and bell sequence."
+      : "You know the controls, tune, and gate. You can reopen this guide anytime.";
+    tutorialOpenButton.hidden = true;
+    tutorialCompletionTitle.focus();
   }
 
   function recordBellInput(bellId) {
