@@ -13,7 +13,7 @@
         id="foundry"
         width="1280"
         height="720"
-        aria-label="A dark underground foundry with glowing furnaces and molten channels"
+        aria-label="A dark underground foundry with upper and lower metal lanes, six musical bells, and two acoustic gates"
         role="img"
       >Your browser does not support HTML5 Canvas.</canvas>
       <div id="pause-overlay" class="pause-overlay" hidden>
@@ -29,7 +29,7 @@
       <div id="level-complete-overlay" class="level-transition-overlay" hidden>
         <section class="level-transition-card" role="dialog" aria-modal="true" aria-labelledby="level-result-title">
           <p id="level-result-kicker" class="transition-kicker">LEVEL COMPLETE</p>
-          <h2 id="level-result-title" tabindex="-1">Lower Smelting Hall Cleared</h2>
+          <h2 id="level-result-title" tabindex="-1">Split-Lane Foundry Cleared</h2>
           <p id="level-result-copy">Level 2 is now unlocked.</p>
           <div class="completion-stats" aria-label="Level results">
             <p><span>FINAL SCORE</span><strong id="level-result-score">0</strong></p>
@@ -59,7 +59,7 @@
         <span id="level-marker" class="level-marker">LEVEL 01</span>
         <span>THE EMBERWORKS</span>
         <span class="caption-divider">/</span>
-        <span id="area-name">LOWER SMELTING HALL</span>
+        <span id="area-name">SPLIT-LANE FOUNDRY</span>
       </div>
       <div class="audio-controls" role="group" aria-label="Bell audio settings">
         <button id="game-pause" type="button" aria-pressed="false">PAUSE (P)</button>
@@ -98,16 +98,25 @@
       </section>
       <button id="tutorial-open" class="tutorial-open" type="button" hidden>HOW TO PLAY</button>
       <section id="bell-puzzle" class="puzzle-panel" aria-live="polite" aria-atomic="true">
-        <p id="puzzle-title" class="puzzle-title">FOUNDRY CHIME</p>
+        <p id="puzzle-title" class="puzzle-title">LOWER FOUNDRY CHIME</p>
         <p id="puzzle-sequence" class="puzzle-sequence">A → C → B</p>
         <p class="puzzle-status">
           <strong id="puzzle-count">0 / 3</strong>
           <span id="puzzle-message">Ring the bells in order</span>
         </p>
+        <p id="upper-puzzle-status" class="puzzle-lane-status" data-state="idle">
+          <span>UPPER D → F → E</span>
+          <strong id="upper-puzzle-count">0 / 3</strong>
+          <small id="upper-puzzle-message">Ring the upper bells in order</small>
+        </p>
         <p class="puzzle-score"><span>SCORE</span><strong id="score-value">0</strong></p>
         <p class="puzzle-gate-status">
-          <span>ACOUSTIC GATE</span>
+          <span>LOWER GATE</span>
           <strong id="gate-status" data-state="locked">LOCKED</strong>
+        </p>
+        <p class="puzzle-gate-status">
+          <span>UPPER GATE</span>
+          <strong id="upper-gate-status" data-state="locked">LOCKED</strong>
         </p>
       </section>
       <div id="checkpoint-feedback" class="checkpoint-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></div>

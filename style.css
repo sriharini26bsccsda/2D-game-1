@@ -339,7 +339,7 @@ canvas {
   position: absolute;
   top: 14px;
   left: 50%;
-  min-width: 218px;
+  min-width: 290px;
   padding: 7px 12px 8px;
   transform: translateX(-50%);
   border: 1px solid rgba(184, 154, 102, 0.55);
@@ -383,6 +383,51 @@ canvas {
 
 .puzzle-status strong {
   color: #e2b767;
+}
+
+.puzzle-lane-status {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 8px;
+  align-items: center;
+  margin-top: 4px !important;
+  text-align: left;
+}
+
+.puzzle-lane-status[hidden],
+.puzzle-gate-status[hidden] {
+  display: none;
+}
+
+.puzzle-lane-status span {
+  color: #dfc58e;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.puzzle-lane-status strong {
+  color: #e2b767;
+  font-size: 9px;
+}
+
+.puzzle-lane-status small {
+  grid-column: 1 / -1;
+  color: #b6a58e;
+  font-size: 8px;
+}
+
+.puzzle-lane-status.is-error small {
+  color: #ff9a76;
+}
+
+.puzzle-lane-status.is-solved small,
+.puzzle-lane-status.is-solved strong {
+  color: #c4ed9e;
+}
+
+.puzzle-lane-status.is-error-flash {
+  animation: puzzle-error-flash 420ms ease-out;
 }
 
 .puzzle-panel .puzzle-score {

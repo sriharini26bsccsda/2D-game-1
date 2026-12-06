@@ -177,9 +177,8 @@
       y: PLAYER_GROUND_Y,
       height: HEIGHT - PLAYER_GROUND_Y
     })),
-    { x: 106, y: 489, width: 300, height: 8, oneWay: true },
-    { x: 490, y: 489, width: 300, height: 8, oneWay: true },
-    { x: 874, y: 489, width: 300, height: 8, oneWay: true }
+    { x: 38, y: 489, width: 260, height: 10, oneWay: true },
+    { x: 0, y: 412, width: WIDTH, height: 10, oneWay: true }
   ];
   const LEVEL_TWO_PLATFORMS = [
     { x: 0, y: PLAYER_GROUND_Y, width: 280, height: HEIGHT - PLAYER_GROUND_Y },
@@ -214,11 +213,21 @@
   };
   const ACOUSTIC_GATE = {
     x: 1164,
-    y: 302,
+    y: PLAYER_GROUND_Y - 97,
     width: 108,
-    height: PLAYER_GROUND_Y - 302,
+    height: 97,
     state: levelComplete ? "unlocked" : "locked",
-    openProgress: levelComplete ? 1 : 0
+    openProgress: levelComplete ? 1 : 0,
+    particleTimer: 0
+  };
+  const UPPER_ACOUSTIC_GATE = {
+    x: 1164,
+    y: 256,
+    width: 108,
+    height: 412 - 256,
+    state: levelComplete ? "unlocked" : "locked",
+    openProgress: levelComplete ? 1 : 0,
+    particleTimer: 0
   };
   const ACOUSTIC_GATE_COLLIDER = {
     x: ACOUSTIC_GATE.x,
@@ -226,7 +235,17 @@
     width: ACOUSTIC_GATE.width,
     height: ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress)
   };
-  const SOLID_COLLIDERS = [...PLATFORMS, ACOUSTIC_GATE_COLLIDER];
+  const UPPER_ACOUSTIC_GATE_COLLIDER = {
+    x: UPPER_ACOUSTIC_GATE.x,
+    y: UPPER_ACOUSTIC_GATE.y,
+    width: UPPER_ACOUSTIC_GATE.width,
+    height: UPPER_ACOUSTIC_GATE.height * (1 - UPPER_ACOUSTIC_GATE.openProgress)
+  };
+  const SOLID_COLLIDERS = [
+    ...PLATFORMS,
+    ACOUSTIC_GATE_COLLIDER,
+    UPPER_ACOUSTIC_GATE_COLLIDER
+  ];
   const acousticWaves = [];
   const CHECKPOINT = {
     x: 78,
@@ -263,7 +282,6 @@
     size: 1
   }));
   let gateParticleCursor = 0;
-  let gateParticleTimer = 0;
   let gateParticleSeed = 0;
   const slagParticles = Array.from({ length: 26 }, (_, index) => ({
     x: (index * 173 + 49) % WIDTH,
@@ -273,25 +291,50 @@
   }));
   const bells = [
     {
-      id: "A", frequency: 440, x: 256, y: 395,
-      zone: { x: 184, y: 310, width: 144, height: 175 },
+      id: "A", frequency: 440, x: 430, y: 490,
+      mountY: 438, active: true,
+      zone: { x: 358, y: 460, width: 144, height: 97 },
       state: "idle", ringTimer: 0, cooldownTimer: 0,
       swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
     },
     {
-      id: "B", frequency: 523.25, x: 640, y: 395,
-      zone: { x: 568, y: 310, width: 144, height: 175 },
+      id: "B", frequency: 523.25, x: 700, y: 490,
+      mountY: 438, active: true,
+      zone: { x: 628, y: 460, width: 144, height: 97 },
       state: "idle", ringTimer: 0, cooldownTimer: 0,
       swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
     },
     {
-      id: "C", frequency: 659.25, x: 1024, y: 395,
-      zone: { x: 952, y: 310, width: 144, height: 175 },
+      id: "C", frequency: 659.25, x: 970, y: 490,
+      mountY: 438, active: true,
+      zone: { x: 898, y: 460, width: 144, height: 97 },
+      state: "idle", ringTimer: 0, cooldownTimer: 0,
+      swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
+    },
+    {
+      id: "D", frequency: 392, x: 256, y: 270,
+      mountY: 130, active: true,
+      zone: { x: 184, y: 185, width: 144, height: 220 },
+      state: "idle", ringTimer: 0, cooldownTimer: 0,
+      swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
+    },
+    {
+      id: "E", frequency: 493.88, x: 640, y: 270,
+      mountY: 130, active: true,
+      zone: { x: 568, y: 185, width: 144, height: 220 },
+      state: "idle", ringTimer: 0, cooldownTimer: 0,
+      swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
+    },
+    {
+      id: "F", frequency: 587.33, x: 1024, y: 270,
+      mountY: 130, active: true,
+      zone: { x: 952, y: 185, width: 144, height: 220 },
       state: "idle", ringTimer: 0, cooldownTimer: 0,
       swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
     }
   ];
   let CORRECT_BELL_SEQUENCE = ["A", "C", "B"];
+  const UPPER_BELL_SEQUENCE = ["D", "F", "E"];
   const LEVEL_TWO_BELL_SEQUENCE = ["C", "A", "B"];
   const POINTS_PER_CORRECT_BELL = 100;
   const SEQUENCE_COMPLETION_BONUS = 500;
@@ -299,6 +342,11 @@
   let sequenceProgress = levelComplete ? CORRECT_BELL_SEQUENCE.length : 0;
   let puzzleSolved = levelComplete;
   let completionRewardGranted = levelComplete;
+  const upperPlayerBellInputs = levelComplete ? UPPER_BELL_SEQUENCE.slice() : [];
+  let upperSequenceProgress = levelComplete ? UPPER_BELL_SEQUENCE.length : 0;
+  let upperPuzzleSolved = levelComplete;
+  let upperCompletionRewardGranted = levelComplete;
+  let upperPuzzleFeedbackTimer = 0;
   let currentScore = savedScore;
   const initialLevelStats = levelStats[1];
   let puzzleAttempts = levelComplete && initialLevelStats ? initialLevelStats.attempts : 0;
@@ -309,10 +357,16 @@
   let gamePaused = false;
   let gameTime = 0;
   const scoredSequencePositions = new Set();
-  const scoredSequenceBonuses = new Set(completedLevels);
+  const scoredSequenceBonuses = new Set();
   for (const completedLevel of completedLevels) {
-    for (let position = 0; position < CORRECT_BELL_SEQUENCE.length; position += 1) {
-      scoredSequencePositions.add(`${completedLevel}:${position}`);
+    const sequences = completedLevel === 1
+      ? [["lower", CORRECT_BELL_SEQUENCE], ["upper", UPPER_BELL_SEQUENCE]]
+      : [["lower", LEVEL_TWO_BELL_SEQUENCE]];
+    for (const [lane, sequence] of sequences) {
+      scoredSequenceBonuses.add(`${completedLevel}:${lane}`);
+      for (let position = 0; position < sequence.length; position += 1) {
+        scoredSequencePositions.add(`${completedLevel}:${lane}:${position}`);
+      }
     }
   }
   let puzzleFeedbackTimer = 0;
@@ -321,8 +375,14 @@
     sequenceProgress,
     puzzleSolved,
     completionRewardGranted,
+    upperInputs: upperPlayerBellInputs.slice(),
+    upperSequenceProgress,
+    upperPuzzleSolved,
+    upperCompletionRewardGranted,
     gateState: ACOUSTIC_GATE.state,
-    gateOpenProgress: ACOUSTIC_GATE.openProgress
+    gateOpenProgress: ACOUSTIC_GATE.openProgress,
+    upperGateState: UPPER_ACOUSTIC_GATE.state,
+    upperGateOpenProgress: UPPER_ACOUSTIC_GATE.openProgress
   };
   let checkpointFeedbackTimer = 0;
   const puzzlePanel = document.getElementById("bell-puzzle");
@@ -332,6 +392,10 @@
   const puzzleSequence = document.getElementById("puzzle-sequence");
   const scoreValue = document.getElementById("score-value");
   const gateStatus = document.getElementById("gate-status");
+  const upperPuzzleCount = document.getElementById("upper-puzzle-count");
+  const upperPuzzleMessage = document.getElementById("upper-puzzle-message");
+  const upperPuzzleStatus = document.getElementById("upper-puzzle-status");
+  const upperGateStatus = document.getElementById("upper-gate-status");
   const levelMarker = document.getElementById("level-marker");
   const areaName = document.getElementById("area-name");
   const levelCompleteOverlay = document.getElementById("level-complete-overlay");
@@ -356,12 +420,12 @@
     },
     {
       title: "Play the foundry tune",
-      text: "Ring the bells in order. A wrong bell resets your progress, but you can try again.",
-      sequence: "A \u2192 C \u2192 B"
+      text: "Solve each lane separately. The lower bells open the lower gate; the upper bells open the upper gate. A wrong note resets that lane.",
+      sequence: "LOWER A \u2192 C \u2192 B  |  UPPER D \u2192 F \u2192 E"
     },
     {
       title: "Open the acoustic gate",
-      text: "The correct tune sends a harmonic chord to the gate on the right. Wait for it to rise, then pass through."
+      text: "Each three-note tune opens its gate on the matching lane. Solve both tunes, wait for the gates to rise, then leave through either lane."
     }
   ];
   let tutorialStepIndex = 0;
@@ -563,7 +627,8 @@
   renderTutorialStep();
   updateGateStatus();
   if (levelComplete) {
-    updatePuzzlePanel("Lower Smelting Hall complete - Level 2 unlocked", "solved");
+    updatePuzzlePanel("Split-Lane Foundry complete - Level 2 unlocked", "solved");
+    updateUpperPuzzlePanel("Upper tune complete - gate unlocked", "solved");
     levelSaveStatus.textContent = "COMPLETED PROGRESS RESTORED";
     tutorialPanel.hidden = true;
     tutorialOpenButton.hidden = true;
@@ -1032,8 +1097,9 @@
     playBellNotes([frequency], 0.13, 0.035, 1.4);
   }
 
-  function playPuzzleCompletionChord() {
-    playBellNotes(bells.map((bell) => bell.frequency), 0.055, 0.015, 2.1);
+  function playPuzzleCompletionChord(sequence) {
+    const frequencies = sequence.map((id) => bells.find((bell) => bell.id === id).frequency);
+    playBellNotes(frequencies, 0.055, 0.015, 2.1);
   }
 
   function playGateUnlockSound() {
@@ -1041,24 +1107,14 @@
   }
 
   function updateAcousticGate(deltaSeconds) {
-    if (ACOUSTIC_GATE.state === "opening") {
-      ACOUSTIC_GATE.openProgress = Math.min(1, ACOUSTIC_GATE.openProgress + deltaSeconds / 1.5);
-      ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
-      if (ACOUSTIC_GATE.openProgress === 1) {
-        ACOUSTIC_GATE.state = "unlocked";
-        updateGateStatus();
-        updatePuzzlePanel("Tune complete - acoustic gate unlocked!", "solved");
-      }
-    }
-
-    if (ACOUSTIC_GATE.state === "opening") {
-      gateParticleTimer -= deltaSeconds;
-      if (gateParticleTimer <= 0) {
-        spawnGateOpeningParticles(3);
-        gateParticleTimer += 0.12;
-      }
-    } else {
-      gateParticleTimer = 0;
+    updateGateAnimation(ACOUSTIC_GATE, ACOUSTIC_GATE_COLLIDER, deltaSeconds, "lower");
+    if (currentLevel === 1) {
+      updateGateAnimation(
+        UPPER_ACOUSTIC_GATE,
+        UPPER_ACOUSTIC_GATE_COLLIDER,
+        deltaSeconds,
+        "upper"
+      );
     }
 
     for (const particle of gateParticles) {
@@ -1075,8 +1131,32 @@
     }
   }
 
-  function spawnGateOpeningParticles(count) {
-    const doorBottom = ACOUSTIC_GATE.y + ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
+  function updateGateAnimation(gate, collider, deltaSeconds, lane) {
+    if (gate.state === "opening") {
+      gate.openProgress = Math.min(1, gate.openProgress + deltaSeconds / 1.5);
+      collider.height = gate.height * (1 - gate.openProgress);
+      if (gate.openProgress === 1) {
+        gate.state = "unlocked";
+        updateGateStatus();
+        if (lane === "upper") {
+          updateUpperPuzzlePanel("Upper acoustic gate unlocked", "solved");
+        } else {
+          updatePuzzlePanel("Lower acoustic gate unlocked", "solved");
+        }
+      }
+
+      gate.particleTimer -= deltaSeconds;
+      if (gate.particleTimer <= 0) {
+        spawnGateOpeningParticles(gate, 3);
+        gate.particleTimer += 0.12;
+      }
+    } else {
+      gate.particleTimer = 0;
+    }
+  }
+
+  function spawnGateOpeningParticles(gate, count) {
+    const doorBottom = gate.y + gate.height * (1 - gate.openProgress);
     for (let index = 0; index < count; index += 1) {
       gateParticleSeed += 1;
       const particleSeed = gateParticleSeed;
@@ -1084,7 +1164,7 @@
       gateParticleCursor = (gateParticleCursor + 1) % gateParticles.length;
       const spread = ((particleSeed * 37) % 101) / 100;
       particle.active = true;
-      particle.x = ACOUSTIC_GATE.x + 8 + spread * (ACOUSTIC_GATE.width - 16);
+      particle.x = gate.x + 8 + spread * (gate.width - 16);
       particle.y = doorBottom - ((particleSeed * 19) % 18);
       particle.vx = Math.sin(particleSeed * 2.17) * 34;
       particle.vy = -18 - (particleSeed % 5) * 8;
@@ -1094,13 +1174,13 @@
     }
   }
 
-  function emitAcousticWave(bell, type) {
+  function emitAcousticWave(bell, type, gate = ACOUSTIC_GATE) {
     const startX = bell.x + 29;
-    const distance = ACOUSTIC_GATE.x - startX;
+    const distance = gate.x - startX;
     const speed = type === "correct" ? 720 : 520;
     acousticWaves.push({
       startX,
-      endX: ACOUSTIC_GATE.x,
+      endX: gate.x,
       y: bell.y + 20,
       elapsed: 0,
       duration: Math.max(0.12, distance / speed),
@@ -1124,7 +1204,7 @@
   }
 
   function getBellInRange(playerBounds = getPlayerBounds()) {
-    return bells.find((bell) => rectanglesOverlap(playerBounds, bell.zone)) || null;
+    return bells.find((bell) => bell.active && rectanglesOverlap(playerBounds, bell.zone)) || null;
   }
 
   function strikeNearbyBell() {
@@ -1162,16 +1242,20 @@
       };
     }));
     bell.state = "ringing";
+    const upperLane = currentLevel === 1 && UPPER_BELL_SEQUENCE.includes(bell.id);
+    const targetGate = upperLane ? UPPER_ACOUSTIC_GATE : ACOUSTIC_GATE;
+    const sequence = upperLane ? UPPER_BELL_SEQUENCE : CORRECT_BELL_SEQUENCE;
     const puzzleResult = recordBellInput(bell.id);
     if (puzzleResult !== "completed") {
       playBellTone(bell.frequency);
     }
     if (puzzleResult === "incorrect") {
-      emitAcousticWave(bell, "incorrect");
+      emitAcousticWave(bell, "incorrect", targetGate);
       playPuzzleErrorTone();
     } else if (puzzleResult === "completed") {
-      for (const sourceBell of bells) {
-        emitAcousticWave(sourceBell, "correct");
+      for (const sourceId of sequence) {
+        const sourceBell = bells.find((source) => source.id === sourceId);
+        emitAcousticWave(sourceBell, "correct", targetGate);
       }
     }
     return true;
@@ -1191,6 +1275,16 @@
     }
   }
 
+  function updateUpperPuzzlePanel(message, state) {
+    upperPuzzleCount.textContent = `${upperSequenceProgress} / ${UPPER_BELL_SEQUENCE.length}`;
+    upperPuzzleMessage.textContent = message;
+    upperPuzzleStatus.dataset.state = state || "idle";
+    upperPuzzleStatus.classList.remove("is-error", "is-progress", "is-solved", "is-error-flash");
+    if (state) {
+      upperPuzzleStatus.classList.add(`is-${state}`);
+    }
+  }
+
   function updateScoreDisplay() {
     scoreValue.textContent = currentScore.toLocaleString();
   }
@@ -1198,6 +1292,8 @@
   function updateGateStatus() {
     gateStatus.textContent = ACOUSTIC_GATE.state.toUpperCase();
     gateStatus.dataset.state = ACOUSTIC_GATE.state;
+    upperGateStatus.textContent = UPPER_ACOUSTIC_GATE.state.toUpperCase();
+    upperGateStatus.dataset.state = UPPER_ACOUSTIC_GATE.state;
   }
 
   function getPuzzleAccuracy() {
@@ -1240,7 +1336,7 @@
   }
 
   function showLevelCompletion() {
-    const levelName = currentLevel === 1 ? "Lower Smelting Hall" : "Upper Foundry";
+    const levelName = currentLevel === 1 ? "Split-Lane Foundry" : "Upper Foundry";
     const stats = levelStats[currentLevel] || {
       score: currentScore,
       accuracy: getPuzzleAccuracy(),
@@ -1278,7 +1374,7 @@
       highestUnlockedLevel = Math.max(highestUnlockedLevel, 2);
     }
     updatePuzzlePanel(
-      currentLevel === 1 ? "Lower Smelting Hall complete" : "Upper Foundry complete",
+      currentLevel === 1 ? "Split-Lane Foundry complete" : "Upper Foundry complete",
       "solved"
     );
     const saved = persistLevelProgress();
@@ -1313,38 +1409,66 @@
     pauseButton.setAttribute("aria-pressed", "false");
     levelCompleteOverlay.hidden = true;
     levelMarker.textContent = "LEVEL 01";
-    areaName.textContent = "LOWER SMELTING HALL";
-    puzzleTitle.textContent = "FOUNDRY CHIME";
+    areaName.textContent = "SPLIT-LANE FOUNDRY";
+    puzzleTitle.textContent = "DUAL-LANE FOUNDRY CHIME";
     canvas.setAttribute(
       "aria-label",
-      "A dark underground foundry with glowing furnaces and molten channels"
+      "A dark underground foundry with upper and lower metal lanes, six musical bells, and two acoustic gates"
     );
-    TUTORIAL_STEPS[2].text = "Ring the bells in order. A wrong bell resets your progress, but you can try again.";
-    TUTORIAL_STEPS[2].sequence = "A \u2192 C \u2192 B";
+    TUTORIAL_STEPS[2].text = "Solve each lane separately. The lower bells open the lower gate; the upper bells open the upper gate. A wrong note resets that lane.";
+    TUTORIAL_STEPS[2].sequence = "LOWER A \u2192 C \u2192 B  |  UPPER D \u2192 F \u2192 E";
+    TUTORIAL_STEPS[3].text = "Each three-note tune opens its gate on the matching lane. Solve both tunes, wait for the gates to rise, then leave through either lane.";
 
     ACOUSTIC_GATE.x = 1164;
-    ACOUSTIC_GATE.y = 302;
+    ACOUSTIC_GATE.y = PLAYER_GROUND_Y - 97;
     ACOUSTIC_GATE.width = 108;
-    ACOUSTIC_GATE.height = PLAYER_GROUND_Y - 302;
+    ACOUSTIC_GATE.height = 97;
     ACOUSTIC_GATE.state = "locked";
     ACOUSTIC_GATE.openProgress = 0;
+    ACOUSTIC_GATE.particleTimer = 0;
     ACOUSTIC_GATE_COLLIDER.x = ACOUSTIC_GATE.x;
     ACOUSTIC_GATE_COLLIDER.y = ACOUSTIC_GATE.y;
     ACOUSTIC_GATE_COLLIDER.width = ACOUSTIC_GATE.width;
     ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height;
-    setCollisionLayout(PLATFORMS, [SLAG_HAZARD], HAZARD_WARNING_ZONES);
+    UPPER_ACOUSTIC_GATE.x = 1164;
+    UPPER_ACOUSTIC_GATE.y = 256;
+    UPPER_ACOUSTIC_GATE.width = 108;
+    UPPER_ACOUSTIC_GATE.height = 412 - UPPER_ACOUSTIC_GATE.y;
+    UPPER_ACOUSTIC_GATE.state = "locked";
+    UPPER_ACOUSTIC_GATE.openProgress = 0;
+    UPPER_ACOUSTIC_GATE.particleTimer = 0;
+    UPPER_ACOUSTIC_GATE_COLLIDER.x = UPPER_ACOUSTIC_GATE.x;
+    UPPER_ACOUSTIC_GATE_COLLIDER.y = UPPER_ACOUSTIC_GATE.y;
+    UPPER_ACOUSTIC_GATE_COLLIDER.width = UPPER_ACOUSTIC_GATE.width;
+    UPPER_ACOUSTIC_GATE_COLLIDER.height = UPPER_ACOUSTIC_GATE.height;
+    setCollisionLayout(
+      PLATFORMS,
+      [SLAG_HAZARD],
+      HAZARD_WARNING_ZONES,
+      [ACOUSTIC_GATE_COLLIDER, UPPER_ACOUSTIC_GATE_COLLIDER]
+    );
 
     const levelOneBellLayout = [
-      { x: 256, y: 395 },
-      { x: 640, y: 395 },
-      { x: 1024, y: 395 }
+      { x: 430, y: 490, mountY: 438, zoneY: 460, zoneHeight: 97 },
+      { x: 700, y: 490, mountY: 438, zoneY: 460, zoneHeight: 97 },
+      { x: 970, y: 490, mountY: 438, zoneY: 460, zoneHeight: 97 },
+      { x: 256, y: 270, mountY: 130, zoneY: 185, zoneHeight: 220 },
+      { x: 640, y: 270, mountY: 130, zoneY: 185, zoneHeight: 220 },
+      { x: 1024, y: 270, mountY: 130, zoneY: 185, zoneHeight: 220 }
     ];
     for (let index = 0; index < bells.length; index += 1) {
       const bell = bells[index];
       const layout = levelOneBellLayout[index];
       bell.x = layout.x;
       bell.y = layout.y;
-      bell.zone = { x: bell.x - 72, y: 310, width: 144, height: 175 };
+      bell.mountY = layout.mountY;
+      bell.active = true;
+      bell.zone = {
+        x: bell.x - 72,
+        y: layout.zoneY,
+        width: 144,
+        height: layout.zoneHeight
+      };
       bell.state = "idle";
       bell.ringTimer = 0;
       bell.cooldownTimer = 0;
@@ -1354,6 +1478,14 @@
       bell.particles.length = 0;
     }
     resetBellPuzzle(["A", "C", "B"]);
+    upperPuzzleStatus.hidden = false;
+    upperGateStatus.parentElement.hidden = false;
+    upperPlayerBellInputs.length = 0;
+    upperSequenceProgress = 0;
+    upperPuzzleSolved = false;
+    upperCompletionRewardGranted = false;
+    upperPuzzleFeedbackTimer = 0;
+    updateUpperPuzzlePanel("Ring the upper bells in order", "");
     updateGateStatus();
 
     const levelOneVentLayout = [
@@ -1393,7 +1525,6 @@
       gateParticles[index].active = false;
     }
     gateParticleCursor = 0;
-    gateParticleTimer = 0;
     acousticWaves.length = 0;
     gameTime = 0;
     tutorialPanel.hidden = true;
@@ -1420,10 +1551,11 @@
     puzzleTitle.textContent = "UPPER FORGE CHIME";
     canvas.setAttribute(
       "aria-label",
-      "The Upper Foundry: an elevated metal catwalk above molten slag, three bells, and an acoustic gate"
+      "The Upper Foundry: an elevated catwalk above molten slag with three musical bells and an acoustic gate"
     );
     TUTORIAL_STEPS[2].text = "Ring the Upper Foundry bells in order. A wrong bell resets your progress, but you can try again.";
     TUTORIAL_STEPS[2].sequence = LEVEL_TWO_BELL_SEQUENCE.join(" \u2192 ");
+    TUTORIAL_STEPS[3].text = "The correct tune sends a harmonic chord to the gate on the right. Wait for it to rise, then pass through.";
 
     ACOUSTIC_GATE.x = LEVEL_TWO_GATE.x;
     ACOUSTIC_GATE.y = LEVEL_TWO_GATE.y;
@@ -1431,17 +1563,35 @@
     ACOUSTIC_GATE.height = LEVEL_TWO_GATE.height;
     ACOUSTIC_GATE.state = "locked";
     ACOUSTIC_GATE.openProgress = 0;
+    ACOUSTIC_GATE.particleTimer = 0;
     ACOUSTIC_GATE_COLLIDER.x = ACOUSTIC_GATE.x;
     ACOUSTIC_GATE_COLLIDER.y = ACOUSTIC_GATE.y;
     ACOUSTIC_GATE_COLLIDER.width = ACOUSTIC_GATE.width;
     ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height;
-    setCollisionLayout(LEVEL_TWO_PLATFORMS, LEVEL_TWO_HAZARDS, LEVEL_TWO_WARNING_ZONES);
+    UPPER_ACOUSTIC_GATE.state = "locked";
+    UPPER_ACOUSTIC_GATE.openProgress = 0;
+    UPPER_ACOUSTIC_GATE.particleTimer = 0;
+    setCollisionLayout(
+      LEVEL_TWO_PLATFORMS,
+      LEVEL_TWO_HAZARDS,
+      LEVEL_TWO_WARNING_ZONES,
+      [ACOUSTIC_GATE_COLLIDER]
+    );
 
     for (let index = 0; index < bells.length; index += 1) {
       const bell = bells[index];
       const layout = LEVEL_TWO_BELL_LAYOUT[index];
+      bell.active = Boolean(layout);
+      if (!layout) {
+        bell.state = "idle";
+        bell.ringTimer = 0;
+        bell.cooldownTimer = 0;
+        bell.particles.length = 0;
+        continue;
+      }
       bell.x = layout.x;
       bell.y = layout.y;
+      bell.mountY = 130;
       bell.zone = {
         x: bell.x - 72,
         y: bell.y - 85,
@@ -1457,6 +1607,13 @@
       bell.particles.length = 0;
     }
     resetBellPuzzle(LEVEL_TWO_BELL_SEQUENCE);
+    upperPlayerBellInputs.length = 0;
+    upperSequenceProgress = 0;
+    upperPuzzleSolved = false;
+    upperCompletionRewardGranted = false;
+    upperPuzzleFeedbackTimer = 0;
+    upperPuzzleStatus.hidden = true;
+    upperGateStatus.parentElement.hidden = true;
     updateGateStatus();
 
     for (let index = 0; index < FURNACE_VENTS.length; index += 1) {
@@ -1490,7 +1647,6 @@
       gateParticles[index].active = false;
     }
     gateParticleCursor = 0;
-    gateParticleTimer = 0;
     acousticWaves.length = 0;
     gameTime = 0;
     tutorialPanel.hidden = true;
@@ -1518,8 +1674,8 @@
     replayCurrentLevel();
   }
 
-  function awardCorrectBellStrike(sequencePosition) {
-    const scoringKey = `${currentLevel}:${sequencePosition}`;
+  function awardCorrectBellStrike(sequencePosition, lane) {
+    const scoringKey = `${currentLevel}:${lane}:${sequencePosition}`;
     if (scoredSequencePositions.has(scoringKey)) {
       return;
     }
@@ -1529,12 +1685,13 @@
     updateScoreDisplay();
   }
 
-  function awardSequenceCompletionBonus() {
-    if (scoredSequenceBonuses.has(currentLevel)) {
+  function awardSequenceCompletionBonus(lane) {
+    const scoringKey = `${currentLevel}:${lane}`;
+    if (scoredSequenceBonuses.has(scoringKey)) {
       return;
     }
 
-    scoredSequenceBonuses.add(currentLevel);
+    scoredSequenceBonuses.add(scoringKey);
     currentScore += SEQUENCE_COMPLETION_BONUS;
     updateScoreDisplay();
   }
@@ -1586,6 +1743,14 @@
   }
 
   function recordBellInput(bellId) {
+    if (currentLevel === 1 && UPPER_BELL_SEQUENCE.includes(bellId)) {
+      return recordUpperBellInput(bellId);
+    }
+
+    return recordLowerBellInput(bellId);
+  }
+
+  function recordLowerBellInput(bellId) {
     if (puzzleSolved || completionRewardGranted) {
       return "ignored";
     }
@@ -1604,20 +1769,20 @@
     correctBellInputs += 1;
     playerBellInputs.push(bellId);
     sequenceProgress = playerBellInputs.length;
-    awardCorrectBellStrike(sequencePosition);
+    awardCorrectBellStrike(sequencePosition, "lower");
     if (sequenceProgress === CORRECT_BELL_SEQUENCE.length) {
-      awardSequenceCompletionBonus();
+      awardSequenceCompletionBonus("lower");
       puzzleSolved = true;
       ACOUSTIC_GATE.state = "opening";
       ACOUSTIC_GATE.openProgress = 0;
-      gateParticleTimer = 0;
+      ACOUSTIC_GATE.particleTimer = 0;
       ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height;
       updateGateStatus();
       if (!completionRewardGranted) {
         completionRewardGranted = true;
         puzzleFeedbackTimer = 0;
-        updatePuzzlePanel("Tune complete - acoustic gate opening!", "solved");
-        playPuzzleCompletionChord();
+        updatePuzzlePanel("Lower tune complete - gate opening!", "solved");
+        playPuzzleCompletionChord(CORRECT_BELL_SEQUENCE);
         playGateUnlockSound();
       }
       return "completed";
@@ -1628,14 +1793,64 @@
     return "progress";
   }
 
-  function updatePuzzle(deltaSeconds) {
-    if (puzzleSolved || puzzleFeedbackTimer <= 0) {
-      return;
+  function recordUpperBellInput(bellId) {
+    if (upperPuzzleSolved || upperCompletionRewardGranted) {
+      return "ignored";
     }
 
-    puzzleFeedbackTimer = Math.max(0, puzzleFeedbackTimer - deltaSeconds);
-    if (puzzleFeedbackTimer === 0) {
-      updatePuzzlePanel("Ring the bells in order", "");
+    puzzleAttempts += 1;
+    const expectedBell = UPPER_BELL_SEQUENCE[upperSequenceProgress];
+    if (bellId !== expectedBell) {
+      upperPlayerBellInputs.length = 0;
+      upperSequenceProgress = 0;
+      upperPuzzleFeedbackTimer = 1.2;
+      updateUpperPuzzlePanel(`Wrong upper bell ${bellId} - retry the upper tune`, "error");
+      void upperPuzzleStatus.offsetWidth;
+      upperPuzzleStatus.classList.add("is-error-flash");
+      return "incorrect";
+    }
+
+    const sequencePosition = upperSequenceProgress;
+    correctBellInputs += 1;
+    upperPlayerBellInputs.push(bellId);
+    upperSequenceProgress = upperPlayerBellInputs.length;
+    awardCorrectBellStrike(sequencePosition, "upper");
+    if (upperSequenceProgress === UPPER_BELL_SEQUENCE.length) {
+      awardSequenceCompletionBonus("upper");
+      upperPuzzleSolved = true;
+      UPPER_ACOUSTIC_GATE.state = "opening";
+      UPPER_ACOUSTIC_GATE.openProgress = 0;
+      UPPER_ACOUSTIC_GATE.particleTimer = 0;
+      UPPER_ACOUSTIC_GATE_COLLIDER.height = UPPER_ACOUSTIC_GATE.height;
+      updateGateStatus();
+      if (!upperCompletionRewardGranted) {
+        upperCompletionRewardGranted = true;
+        upperPuzzleFeedbackTimer = 0;
+        updateUpperPuzzlePanel("Upper tune complete - gate opening!", "solved");
+        playPuzzleCompletionChord(UPPER_BELL_SEQUENCE);
+        playGateUnlockSound();
+      }
+      return "completed";
+    }
+
+    upperPuzzleFeedbackTimer = 0.9;
+    updateUpperPuzzlePanel(`Upper bell ${bellId} accepted`, "progress");
+    return "progress";
+  }
+
+  function updatePuzzle(deltaSeconds) {
+    if (!puzzleSolved && puzzleFeedbackTimer > 0) {
+      puzzleFeedbackTimer = Math.max(0, puzzleFeedbackTimer - deltaSeconds);
+      if (puzzleFeedbackTimer === 0) {
+        updatePuzzlePanel("Ring the bells in order", "");
+      }
+    }
+
+    if (!upperPuzzleSolved && upperPuzzleFeedbackTimer > 0) {
+      upperPuzzleFeedbackTimer = Math.max(0, upperPuzzleFeedbackTimer - deltaSeconds);
+      if (upperPuzzleFeedbackTimer === 0) {
+        updateUpperPuzzlePanel("Ring the upper bells in order", "");
+      }
     }
   }
 
@@ -1654,6 +1869,10 @@
     const nearbyBell = getBellInRange(playerBounds);
     player.nearbyBellId = nearbyBell ? nearbyBell.id : null;
     for (const bell of bells) {
+      if (!bell.active) {
+        continue;
+      }
+
       bell.ringTimer = Math.max(0, bell.ringTimer - deltaSeconds);
       bell.cooldownTimer = Math.max(0, bell.cooldownTimer - deltaSeconds);
       bell.vibrationTimer = Math.max(0, bell.vibrationTimer - deltaSeconds);
@@ -1684,6 +1903,10 @@
 
   function drawBells(time) {
     for (const bell of bells) {
+      if (!bell.active) {
+        continue;
+      }
+
       const ringing = bell.state === "ringing";
       const nearby = bell.state === "nearby" || bell.state === "cooldown";
       const swing = ringing
@@ -1697,7 +1920,7 @@
       glow.addColorStop(0, ringing ? "rgba(255, 197, 86, 0.42)" : "rgba(255, 174, 76, 0.12)");
       glow.addColorStop(1, "rgba(255, 145, 46, 0)");
       rect(drawX - 75, bell.y - 72, 150, 150, glow);
-      strokeLine([[bell.x, 130], [bell.x, bell.y - 30]], "#777364", 3);
+      strokeLine([[bell.x, bell.mountY], [bell.x, bell.y - 30]], "#777364", 3);
       rect(bell.x - 8, bell.y - 34, 16, 7, "#756b54");
 
       ctx.save();
@@ -1818,12 +2041,13 @@
   }
 
   function drawPlatforms() {
-    path([[0, 489], [1280, 489], [1280, 516], [0, 516]], "#353631");
-    rect(0, 488, WIDTH, 5, "#82765f");
-    rect(0, 514, WIDTH, 7, "#141717");
+    path([[0, 412], [WIDTH, 412], [WIDTH, 435], [0, 435]], "#353631");
+    rect(0, 411, WIDTH, 5, "#a09472");
+    rect(0, 433, WIDTH, 4, "#141717");
     for (let x = 18; x < WIDTH; x += 38) {
-      path([[x, 493], [x + 19, 493], [x + 15, 501], [x - 4, 501]], "#4d4b43");
+      path([[x, 417], [x + 19, 417], [x + 15, 425], [x - 4, 425]], "#4d4b43");
     }
+
     for (const platform of PLATFORMS) {
       if (!platform.oneWay) {
         continue;
@@ -1838,10 +2062,15 @@
         ctx.fill();
       }
     }
-    for (const x of [22, 295, 626, 947, 1253]) {
-      path([[x, 516], [x + 22, 516], [x + 9, 650], [x - 8, 650]], "#272a28");
-      rect(x - 10, 514, 36, 7, "#5b5548");
+    for (const x of [20, 320, 590, 850, 1114, 1244]) {
+      rect(x, 435, 9, 116, "#272a28");
+      rect(x - 5, 548, 19, 7, "#5b5548");
     }
+    ctx.fillStyle = "rgba(214, 193, 148, 0.62)";
+    ctx.font = "700 8px Segoe UI, Arial, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("UPPER CATWALK", 320, 403);
+    ctx.fillText("LOWER WALKWAY", 320, 546);
 
     path([[0, 557], [1280, 557], [1280, 720], [0, 720]], "#202322");
     path([[0, 551], [1280, 551], [1280, 567], [0, 567]], "#656052");
@@ -2024,12 +2253,11 @@
     }
   }
 
-  function drawAcousticGate(time) {
-    const locked = ACOUSTIC_GATE.state === "locked";
-    const opening = ACOUSTIC_GATE.state === "opening";
-    const unlocked = ACOUSTIC_GATE.state === "unlocked";
-    const { x, y, width, height } = ACOUSTIC_GATE;
-    const doorHeight = height * (1 - ACOUSTIC_GATE.openProgress);
+  function drawAcousticGate(gate, time) {
+    const locked = gate.state === "locked";
+    const opening = gate.state === "opening";
+    const { x, y, width, height } = gate;
+    const doorHeight = height * (1 - gate.openProgress);
     const frameX = x - 12;
     const frameY = y - 15;
     const frameWidth = width + 24;
@@ -2209,13 +2437,19 @@
       sequenceProgress,
       puzzleSolved,
       completionRewardGranted,
+      upperInputs: upperPlayerBellInputs.slice(),
+      upperSequenceProgress,
+      upperPuzzleSolved,
+      upperCompletionRewardGranted,
       gateState: ACOUSTIC_GATE.state,
-      gateOpenProgress: ACOUSTIC_GATE.openProgress
+      gateOpenProgress: ACOUSTIC_GATE.openProgress,
+      upperGateState: UPPER_ACOUSTIC_GATE.state,
+      upperGateOpenProgress: UPPER_ACOUSTIC_GATE.openProgress
     };
   }
 
-  function setCollisionLayout(platforms, hazards, warningZones) {
-    SOLID_COLLIDERS.splice(0, SOLID_COLLIDERS.length, ...platforms, ACOUSTIC_GATE_COLLIDER);
+  function setCollisionLayout(platforms, hazards, warningZones, gateColliders = [ACOUSTIC_GATE_COLLIDER]) {
+    SOLID_COLLIDERS.splice(0, SOLID_COLLIDERS.length, ...platforms, ...gateColliders);
     HAZARDS.splice(0, HAZARDS.length, ...hazards);
     HAZARD_WARNING_ZONES.splice(0, HAZARD_WARNING_ZONES.length, ...warningZones);
   }
@@ -2225,10 +2459,19 @@
     sequenceProgress = snapshot.sequenceProgress;
     puzzleSolved = snapshot.puzzleSolved;
     completionRewardGranted = snapshot.completionRewardGranted;
+    upperPlayerBellInputs.splice(0, upperPlayerBellInputs.length, ...snapshot.upperInputs);
+    upperSequenceProgress = snapshot.upperSequenceProgress;
+    upperPuzzleSolved = snapshot.upperPuzzleSolved;
+    upperCompletionRewardGranted = snapshot.upperCompletionRewardGranted;
     ACOUSTIC_GATE.state = snapshot.gateState;
     ACOUSTIC_GATE.openProgress = snapshot.gateOpenProgress;
-    gateParticleTimer = 0;
+    ACOUSTIC_GATE.particleTimer = 0;
     ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
+    UPPER_ACOUSTIC_GATE.state = snapshot.upperGateState;
+    UPPER_ACOUSTIC_GATE.openProgress = snapshot.upperGateOpenProgress;
+    UPPER_ACOUSTIC_GATE.particleTimer = 0;
+    UPPER_ACOUSTIC_GATE_COLLIDER.height =
+      UPPER_ACOUSTIC_GATE.height * (1 - UPPER_ACOUSTIC_GATE.openProgress);
     updateGateStatus();
     acousticWaves.length = 0;
 
@@ -2247,6 +2490,25 @@
     } else {
       puzzleFeedbackTimer = 0;
       updatePuzzlePanel("Ring the bells in order", "");
+    }
+
+    if (upperPuzzleSolved) {
+      upperPuzzleFeedbackTimer = 0;
+      updateUpperPuzzlePanel(
+        UPPER_ACOUSTIC_GATE.state === "unlocked"
+          ? "Upper acoustic gate unlocked"
+          : "Upper tune complete - gate opening!",
+        "solved"
+      );
+    } else if (upperSequenceProgress > 0) {
+      upperPuzzleFeedbackTimer = 1.5;
+      updateUpperPuzzlePanel(
+        `Checkpoint restored - ${upperSequenceProgress} / ${UPPER_BELL_SEQUENCE.length} upper notes saved`,
+        "progress"
+      );
+    } else {
+      upperPuzzleFeedbackTimer = 0;
+      updateUpperPuzzlePanel("Ring the upper bells in order", "");
     }
   }
 
@@ -2316,9 +2578,19 @@
     return HAZARD_WARNING_ZONES.some((zone) => rectanglesOverlap(playerBounds, zone));
   }
 
+  function isGateColliderOpen(collider) {
+    if (collider === ACOUSTIC_GATE_COLLIDER) {
+      return ACOUSTIC_GATE.state === "unlocked";
+    }
+    return collider === UPPER_ACOUSTIC_GATE_COLLIDER &&
+      UPPER_ACOUSTIC_GATE.state === "unlocked";
+  }
+
   function resolveHorizontalCollisions(movement) {
     const previousX = player.x;
-    const rightBoundary = ACOUSTIC_GATE.state === "unlocked"
+    const anyGateUnlocked = ACOUSTIC_GATE.state === "unlocked" ||
+      (currentLevel === 1 && UPPER_ACOUSTIC_GATE.state === "unlocked");
+    const rightBoundary = anyGateUnlocked
       ? WIDTH + PLAYER_WIDTH / 2
       : WIDTH - PLAYER_WIDTH / 2;
     player.x = Math.max(
@@ -2328,7 +2600,7 @@
 
     for (const platform of SOLID_COLLIDERS) {
       if (
-        (platform === ACOUSTIC_GATE_COLLIDER && ACOUSTIC_GATE.state === "unlocked") ||
+        isGateColliderOpen(platform) ||
         platform.oneWay ||
         !rectanglesOverlap(getPlayerBounds(), platform)
       ) {
@@ -2359,7 +2631,7 @@
     player.onGround = false;
 
     for (const platform of SOLID_COLLIDERS) {
-      if (platform === ACOUSTIC_GATE_COLLIDER && ACOUSTIC_GATE.state === "unlocked") {
+      if (isGateColliderOpen(platform)) {
         continue;
       }
 
@@ -2436,10 +2708,10 @@
         ? Math.abs(player.vx) > 8 ? "walking" : "idle"
         : player.vy < 0 ? "jumping" : "falling";
     player.animationTime += deltaSeconds;
-    if (
-      ACOUSTIC_GATE.state === "unlocked" &&
-      getPlayerBounds().x >= ACOUSTIC_GATE.x + ACOUSTIC_GATE.width
-    ) {
+    const requiredGatesUnlocked = currentLevel === 1
+      ? ACOUSTIC_GATE.state === "unlocked" && UPPER_ACOUSTIC_GATE.state === "unlocked"
+      : ACOUSTIC_GATE.state === "unlocked";
+    if (requiredGatesUnlocked && getPlayerBounds().x >= WIDTH) {
       completeCurrentLevel();
     }
   }
@@ -2636,7 +2908,10 @@
       drawBells(gameTime);
     }
 
-    drawAcousticGate(gameTime);
+    drawAcousticGate(ACOUSTIC_GATE, gameTime);
+    if (currentLevel === 1) {
+      drawAcousticGate(UPPER_ACOUSTIC_GATE, gameTime);
+    }
     drawGateParticles();
     drawCheckpoint(gameTime);
     drawEmbers(gamePaused || levelComplete ? 0 : deltaSeconds);
