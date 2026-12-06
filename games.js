@@ -60,6 +60,12 @@
   };
   const SOLID_COLLIDERS = [...PLATFORMS, ACOUSTIC_GATE_COLLIDER];
   const acousticWaves = [];
+  const CHECKPOINT = {
+    x: 78,
+    y: PLAYER_GROUND_Y,
+    activationRadius: 30,
+    active: false
+  };
   const embers = Array.from({ length: 34 }, (_, index) => ({
     x: (index * 197 + 83) % WIDTH,
     y: (index * 113 + 90) % 575,
@@ -99,9 +105,19 @@
   let puzzleSolved = false;
   let completionRewardGranted = false;
   let puzzleFeedbackTimer = 0;
+  let checkpointPuzzleSnapshot = {
+    inputs: [],
+    sequenceProgress: 0,
+    puzzleSolved: false,
+    completionRewardGranted: false,
+    gateState: "locked",
+    gateOpenProgress: 0
+  };
+  let checkpointFeedbackTimer = 0;
   const puzzlePanel = document.getElementById("bell-puzzle");
   const puzzleCount = document.getElementById("puzzle-count");
   const puzzleMessage = document.getElementById("puzzle-message");
+  const checkpointFeedback = document.getElementById("checkpoint-feedback");
   const TUTORIAL_STEPS = [
     {
       title: "Move around the foundry",
@@ -165,6 +181,7 @@
     animationTime: 0,
     strikeTimer: 0
   };
+  let respawnPosition = { x: player.x, y: player.y };
   const pressedKeys = new Set();
   const movementKeys = new Set(["ArrowLeft", "ArrowRight", "KeyA", "KeyD"]);
 
@@ -1263,6 +1280,39 @@
     }
   }
 
+  function drawCheckpoint(time) {
+    const color = CHECKPOINT.active ? "#8cf0b7" : "#eab45f";
+    const pulse = 0.72 + Math.sin(time / 190) * 0.18;
+    const markerY = CHECKPOINT.y;
+    const glow = ctx.createRadialGradient(CHECKPOINT.x, markerY - 38, 2, CHECKPOINT.x, markerY - 38, 42);
+    glow.addColorStop(0, CHECKPOINT.active ? "rgba(102, 240, 178, 0.4)" : "rgba(240, 170, 72, 0.28)");
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = pulse;
+    rect(CHECKPOINT.x - 42, markerY - 80, 84, 84, glow);
+    ctx.beginPath();
+    ctx.arc(CHECKPOINT.x, markerY - 49, 8 + pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(CHECKPOINT.x, markerY - 49, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.restore();
+
+    rect(CHECKPOINT.x - 4, markerY - 43, 8, 36, "#54564d");
+    rect(CHECKPOINT.x - 10, markerY - 12, 20, 7, "#343a35");
+    rect(CHECKPOINT.x - 20, markerY - 5, 40, 5, "#746b54");
+    rect(CHECKPOINT.x - 15, markerY - 2, 30, 2, "#c19c60");
+    ctx.textAlign = "center";
+    ctx.font = "700 8px Segoe UI, Arial, sans-serif";
+    ctx.fillStyle = color;
+    ctx.fillText(CHECKPOINT.active ? "RESPAWN SAVED" : "CHECKPOINT", CHECKPOINT.x, markerY - 63);
+  }
+
   function drawEmbers(deltaSeconds) {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -1311,6 +1361,92 @@
       first.y + first.height > second.y;
   }
 
+  function capturePuzzleState() {
+    return {
+      inputs: playerBellInputs.slice(),
+      sequenceProgress,
+      puzzleSolved,
+      completionRewardGranted,
+      gateState: ACOUSTIC_GATE.state,
+      gateOpenProgress: ACOUSTIC_GATE.openProgress
+    };
+  }
+
+  function restorePuzzleState(snapshot) {
+    playerBellInputs.splice(0, playerBellInputs.length, ...snapshot.inputs);
+    sequenceProgress = snapshot.sequenceProgress;
+    puzzleSolved = snapshot.puzzleSolved;
+    completionRewardGranted = snapshot.completionRewardGranted;
+    ACOUSTIC_GATE.state = snapshot.gateState;
+    ACOUSTIC_GATE.openProgress = snapshot.gateOpenProgress;
+    ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
+    acousticWaves.length = 0;
+
+    if (puzzleSolved) {
+      puzzleFeedbackTimer = 0;
+      updatePuzzlePanel(
+        ACOUSTIC_GATE.state === "unlocked" ? "Acoustic gate unlocked!" : "Tune complete - gate opening!",
+        "solved"
+      );
+    } else if (sequenceProgress > 0) {
+      puzzleFeedbackTimer = 1.5;
+      updatePuzzlePanel(
+        `Checkpoint restored - ${sequenceProgress} / ${CORRECT_BELL_SEQUENCE.length} notes saved`,
+        "progress"
+      );
+    } else {
+      puzzleFeedbackTimer = 0;
+      updatePuzzlePanel("Ring the bells in order", "");
+    }
+  }
+
+  function showCheckpointFeedback(message) {
+    checkpointFeedback.textContent = message;
+    checkpointFeedback.hidden = false;
+    checkpointFeedbackTimer = 2.4;
+  }
+
+  function updateCheckpointFeedback(deltaSeconds) {
+    if (checkpointFeedbackTimer <= 0) {
+      return;
+    }
+
+    checkpointFeedbackTimer = Math.max(0, checkpointFeedbackTimer - deltaSeconds);
+    if (checkpointFeedbackTimer === 0) {
+      checkpointFeedback.hidden = true;
+    }
+  }
+
+  function updateCheckpoint() {
+    if (
+      CHECKPOINT.active ||
+      !player.onGround ||
+      Math.abs(player.x - CHECKPOINT.x) > CHECKPOINT.activationRadius ||
+      Math.abs(player.y - (PLAYER_GROUND_Y - PLAYER_HEIGHT)) > 8
+    ) {
+      return;
+    }
+
+    CHECKPOINT.active = true;
+    respawnPosition = {
+      x: CHECKPOINT.x,
+      y: PLAYER_GROUND_Y - PLAYER_HEIGHT
+    };
+    checkpointPuzzleSnapshot = capturePuzzleState();
+    showCheckpointFeedback("CHECKPOINT ACTIVATED - RESPAWN POINT SAVED");
+  }
+
+  function respawnPlayer() {
+    player.x = respawnPosition.x;
+    player.y = respawnPosition.y;
+    player.vx = 0;
+    player.vy = 0;
+    player.onGround = true;
+    player.jumpRequested = false;
+    player.strikeTimer = 0;
+    player.nearbyBellId = null;
+  }
+
   function checkHazardContact() {
     const playerBounds = getPlayerBounds();
     if (!HAZARDS.some((hazard) => rectanglesOverlap(playerBounds, hazard))) {
@@ -1318,12 +1454,11 @@
     }
 
     player.hazardContactTimer = 1.5;
-    player.x = WIDTH / 2;
-    player.y = PLAYER_GROUND_Y - PLAYER_HEIGHT;
-    player.vx = 0;
-    player.vy = 0;
-    player.onGround = true;
-    player.jumpRequested = false;
+    respawnPlayer();
+    restorePuzzleState(checkpointPuzzleSnapshot);
+    if (CHECKPOINT.active) {
+      showCheckpointFeedback("RESPAWNED AT CHECKPOINT - PUZZLE STATE RESTORED");
+    }
   }
 
   function isHazardApproaching() {
@@ -1438,6 +1573,7 @@
     }
     resolveVerticalCollisions(previousY);
     checkHazardContact();
+    updateCheckpoint();
 
     player.strikeTimer = Math.max(0, player.strikeTimer - deltaSeconds);
     player.motionState = player.onGround ? "grounded" : "airborne";
@@ -1580,8 +1716,13 @@
     ctx.fillText("!", 400, 113);
     ctx.fillStyle = "#ffe1aa";
     ctx.font = "700 13px Segoe UI, Arial, sans-serif";
+    const warningMessage = contact
+      ? (CHECKPOINT.active
+        ? "SLAG CONTACT - RETURNED TO CHECKPOINT"
+        : "SLAG CONTACT - RETURNED TO SAFE WALKWAY")
+      : "WARNING - MOLTEN SLAG AHEAD";
     ctx.fillText(
-      contact ? "SLAG CONTACT - RETURNED TO SAFE WALKWAY" : "WARNING - MOLTEN SLAG AHEAD",
+      warningMessage,
       650,
       109
     );
@@ -1597,6 +1738,7 @@
     updatePuzzle(deltaSeconds);
     updateAcousticGate(deltaSeconds);
     updateAcousticWaves(deltaSeconds);
+    updateCheckpointFeedback(deltaSeconds);
 
     drawBackground(timestamp);
     drawPipesAndGauges(timestamp);
@@ -1607,6 +1749,7 @@
     drawSlagChannel(timestamp);
     drawForegroundMachinery();
     drawAcousticGate(timestamp);
+    drawCheckpoint(timestamp);
     drawEmbers(deltaSeconds);
     drawAtmosphere();
     drawAcousticWaves();

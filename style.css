@@ -371,6 +371,30 @@ canvas {
   background: rgba(12, 15, 15, 0.92);
 }
 
+.checkpoint-feedback {
+  position: absolute;
+  z-index: 7;
+  top: 138px;
+  left: 50%;
+  max-width: calc(100% - 32px);
+  padding: 9px 14px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(126, 201, 168, 0.72);
+  border-radius: 4px;
+  background: rgba(8, 17, 15, 0.94);
+  box-shadow: 0 0 20px rgba(77, 188, 144, 0.22);
+  color: #b7f0d0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+  pointer-events: none;
+}
+
+.checkpoint-feedback[hidden] {
+  display: none;
+}
+
 .tutorial-navigation[hidden] {
   display: none;
 }
@@ -389,6 +413,12 @@ canvas {
   .tutorial-open {
     top: 8px;
     left: 8px;
+  }
+
+  .checkpoint-feedback {
+    top: auto;
+    bottom: 62px;
+    max-width: calc(100% - 16px);
   }
 
   .scene {
