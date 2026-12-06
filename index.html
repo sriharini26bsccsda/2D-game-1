@@ -13,7 +13,7 @@
         id="foundry"
         width="1280"
         height="720"
-        aria-label="A dark foundry with upper and lower metal lanes, six bells, two acoustic gates, and flooding lower control levers"
+        aria-label="A dark foundry with upper and lower metal lanes, six bells, two acoustic gates, moving metal platforms, spreading cooling slag, and flooding lower control levers"
         role="img"
       >Your browser does not support HTML5 Canvas.</canvas>
       <div id="pause-overlay" class="pause-overlay" hidden>
@@ -104,11 +104,13 @@
         <p class="puzzle-status">
           <strong id="puzzle-count">0 / 3</strong>
           <span id="puzzle-message">Ring the bells in order</span>
+          <span id="puzzle-timer" class="puzzle-timer" hidden></span>
         </p>
         <p id="upper-puzzle-status" class="puzzle-lane-status" data-state="idle">
           <span>UPPER D → F → E</span>
           <strong id="upper-puzzle-count">0 / 3</strong>
           <small id="upper-puzzle-message">Ring the upper bells in order</small>
+          <span id="upper-puzzle-timer" class="puzzle-timer" hidden></span>
         </p>
         <p class="puzzle-score"><span>SCORE</span><strong id="score-value">0</strong></p>
         <p class="puzzle-gate-status">
@@ -125,6 +127,9 @@
         <strong id="water-height">WATER HEIGHT 60 PX</strong>
         <span id="water-countdown">NEXT RISE IN 00:10</span>
         <small id="water-warning" role="status" aria-live="polite">LOWER LEVERS ACTIVE</small>
+      </div>
+      <div id="environment-status" class="environment-status" data-state="active" role="status" aria-live="polite">
+        UPPER ROUTE CLEAR
       </div>
       <div id="checkpoint-feedback" class="checkpoint-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></div>
     </main>

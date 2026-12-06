@@ -43,6 +43,62 @@
   const SMOKE_SPRITE = createParticleSprite("smoke");
   const SPARKLE_SPRITE = createParticleSprite("sparkle");
   const GLOW_SPRITE = createParticleSprite("glow");
+  function createSlagCrustSprite(state) {
+    const sprite = document.createElement("canvas");
+    sprite.width = 96;
+    sprite.height = 40;
+    const spriteContext = sprite.getContext("2d");
+    if (!spriteContext) {
+      throw new Error(`Could not create the ${state} slag-crust sprite.`);
+    }
+
+    const colors = {
+      normal: ["#6d4934", "#30231d", "rgba(255, 139, 54, 0.2)"],
+      cooling: ["#ffd16a", "#b94f27", "rgba(255, 137, 54, 0.75)"],
+      blocked: ["#8c8170", "#393833", "rgba(255, 105, 45, 0.48)"]
+    };
+    const gradient = spriteContext.createLinearGradient(0, 7, 0, 40);
+    gradient.addColorStop(0, colors[state][0]);
+    gradient.addColorStop(1, colors[state][1]);
+    spriteContext.shadowColor = colors[state][2];
+    spriteContext.shadowBlur = state === "cooling" ? 9 : 4;
+    spriteContext.beginPath();
+    spriteContext.moveTo(0, 39);
+    spriteContext.lineTo(0, 25);
+    spriteContext.lineTo(11, 20);
+    spriteContext.lineTo(20, 23);
+    spriteContext.lineTo(31, 13);
+    spriteContext.lineTo(42, 20);
+    spriteContext.lineTo(54, 10);
+    spriteContext.lineTo(65, 19);
+    spriteContext.lineTo(76, 14);
+    spriteContext.lineTo(86, 22);
+    spriteContext.lineTo(96, 17);
+    spriteContext.lineTo(96, 39);
+    spriteContext.closePath();
+    spriteContext.fillStyle = gradient;
+    spriteContext.fill();
+    spriteContext.shadowBlur = 0;
+    spriteContext.strokeStyle = state === "cooling"
+      ? "rgba(255, 238, 158, 0.95)"
+      : "rgba(255, 129, 58, 0.75)";
+    spriteContext.lineWidth = state === "cooling" ? 2 : 1.4;
+    spriteContext.beginPath();
+    spriteContext.moveTo(30, 18);
+    spriteContext.lineTo(36, 27);
+    spriteContext.lineTo(32, 34);
+    spriteContext.moveTo(62, 18);
+    spriteContext.lineTo(57, 26);
+    spriteContext.lineTo(63, 34);
+    spriteContext.stroke();
+    return sprite;
+  }
+
+  const SLAG_CRUST_SPRITES = {
+    normal: createSlagCrustSprite("normal"),
+    cooling: createSlagCrustSprite("cooling"),
+    blocked: createSlagCrustSprite("blocked")
+  };
   const moltenGlowSprite = document.createElement("canvas");
   moltenGlowSprite.width = 32;
   moltenGlowSprite.height = 96;
@@ -67,6 +123,9 @@
   const WATER_RISE_STEP = 20;
   const WATER_START_SURFACE_Y = 660;
   const WATER_MAX_SURFACE_Y = 480;
+  const LOWER_CHORD_TIMEOUT_SECONDS = 9;
+  const UPPER_CHORD_TIMEOUT_SECONDS = 8;
+  const SLAG_COOLING_DURATION_MS = 5000;
   const LEVEL_PROGRESS_KEY = "emberworks.progress.v1";
 
   function loadLevelProgress() {
@@ -181,6 +240,30 @@
     { x: 540, y: UPPER_LANE_Y, width: 220, height: 10, oneWay: true },
     { x: 800, y: UPPER_LANE_Y, width: WIDTH - 800, height: 10, oneWay: true }
   ];
+  const MOVING_METAL_PLATFORMS = [
+    {
+      x: 420, initialX: 420, y: 354, width: 116, height: 12,
+      minX: 365, maxX: 488, speed: 42, direction: 1, initialDirection: 1, oneWay: true
+    },
+    {
+      x: 716, initialX: 716, y: 354, width: 116, height: 12,
+      minX: 672, maxX: 806, speed: 54, direction: -1, initialDirection: -1, oneWay: true
+    }
+  ];
+  const SLAG_CRUSTS = [
+    { x: 118, y: UPPER_LANE_Y, width: 72, height: 30, startsAt: 18000, state: "normal" },
+    { x: 326, y: UPPER_LANE_Y, width: 72, height: 30, startsAt: 36000, state: "normal" },
+    { x: 584, y: UPPER_LANE_Y, width: 72, height: 30, startsAt: 54000, state: "normal" },
+    { x: 858, y: UPPER_LANE_Y, width: 72, height: 30, startsAt: 72000, state: "normal" },
+    { x: 1084, y: UPPER_LANE_Y, width: 72, height: 30, startsAt: 90000, state: "normal" }
+  ];
+  const SLAG_CRUST_COLLIDERS = SLAG_CRUSTS.map((crust) => ({
+    x: crust.x,
+    y: crust.y - crust.height,
+    width: crust.width,
+    height: crust.height,
+    crust
+  }));
   const PLATFORMS = [
     ...SAFE_WALKWAYS.map((walkway) => ({
       ...walkway,
@@ -253,6 +336,7 @@
   };
   const SOLID_COLLIDERS = [
     ...PLATFORMS,
+    ...MOVING_METAL_PLATFORMS,
     ACOUSTIC_GATE_COLLIDER,
     UPPER_ACOUSTIC_GATE_COLLIDER
   ];
@@ -389,6 +473,8 @@
   let upperPuzzleSolved = levelComplete;
   let upperCompletionRewardGranted = levelComplete;
   let upperPuzzleFeedbackTimer = 0;
+  let puzzleCountdownTimer = 0;
+  let upperPuzzleCountdownTimer = 0;
   let currentScore = savedScore;
   const initialLevelStats = levelStats[1];
   let puzzleAttempts = levelComplete && initialLevelStats ? initialLevelStats.attempts : 0;
@@ -415,10 +501,12 @@
   let checkpointPuzzleSnapshot = {
     inputs: playerBellInputs.slice(),
     sequenceProgress,
+    puzzleCountdownTimer,
     puzzleSolved,
     completionRewardGranted,
     upperInputs: upperPlayerBellInputs.slice(),
     upperSequenceProgress,
+    upperPuzzleCountdownTimer,
     upperPuzzleSolved,
     upperCompletionRewardGranted,
     gateState: ACOUSTIC_GATE.state,
@@ -432,10 +520,12 @@
   const puzzleMessage = document.getElementById("puzzle-message");
   const puzzleTitle = document.getElementById("puzzle-title");
   const puzzleSequence = document.getElementById("puzzle-sequence");
+  const puzzleTimerOutput = document.getElementById("puzzle-timer");
   const scoreValue = document.getElementById("score-value");
   const gateStatus = document.getElementById("gate-status");
   const upperPuzzleCount = document.getElementById("upper-puzzle-count");
   const upperPuzzleMessage = document.getElementById("upper-puzzle-message");
+  const upperPuzzleTimerOutput = document.getElementById("upper-puzzle-timer");
   const upperPuzzleStatus = document.getElementById("upper-puzzle-status");
   const upperGateStatus = document.getElementById("upper-gate-status");
   const levelMarker = document.getElementById("level-marker");
@@ -455,10 +545,11 @@
   const waterHeightOutput = document.getElementById("water-height");
   const waterCountdownOutput = document.getElementById("water-countdown");
   const waterWarningOutput = document.getElementById("water-warning");
+  const environmentStatus = document.getElementById("environment-status");
   const TUTORIAL_STEPS = [
     {
       title: "Move around the foundry",
-      text: "Walk with A / D or the arrow keys. On touch screens, use the arrow buttons. Press Space or the jump button to clear gaps above the molten slag."
+      text: "Walk with A / D or the arrow keys. Use Space to jump onto the moving lifts and clear hazards. The lower walkway stays open as a safe route."
     },
     {
       title: "Approach and ring a bell",
@@ -466,12 +557,12 @@
     },
     {
       title: "Play the foundry tune",
-      text: "Solve each lane separately. The lower bells open the lower gate; the upper bells open the upper gate. A wrong note resets that lane.",
+      text: "Solve each lane separately before its chord timer expires. The lower and upper tunes have independent countdowns; a wrong note resets only that lane.",
       sequence: "LOWER A \u2192 C \u2192 B  |  UPPER D \u2192 F \u2192 E"
     },
     {
       title: "Open the acoustic gate",
-      text: "Each three-note tune opens its gate on the matching lane. Solve both tunes, wait for the gates to rise, then leave through either lane."
+      text: "Cooling slag spreads across the upper catwalk and becomes a solid barrier. Watch the warnings, ride the moving lifts, or return to the safe lower route."
     }
   ];
   let tutorialStepIndex = 0;
@@ -1317,6 +1408,7 @@
   function updatePuzzlePanel(message, state, flashError = false) {
     puzzleCount.textContent = `${sequenceProgress} / ${CORRECT_BELL_SEQUENCE.length}`;
     puzzleMessage.textContent = message;
+    updateChordCountdownDisplay(puzzleTimerOutput, puzzleCountdownTimer);
     puzzlePanel.classList.remove("is-error", "is-progress", "is-solved");
     puzzlePanel.classList.remove("is-error-flash");
     if (state) {
@@ -1331,6 +1423,7 @@
   function updateUpperPuzzlePanel(message, state) {
     upperPuzzleCount.textContent = `${upperSequenceProgress} / ${UPPER_BELL_SEQUENCE.length}`;
     upperPuzzleMessage.textContent = message;
+    updateChordCountdownDisplay(upperPuzzleTimerOutput, upperPuzzleCountdownTimer);
     upperPuzzleStatus.dataset.state = state || "idle";
     upperPuzzleStatus.classList.remove("is-error", "is-progress", "is-solved", "is-error-flash");
     if (state) {
@@ -1347,6 +1440,18 @@
     gateStatus.dataset.state = ACOUSTIC_GATE.state;
     upperGateStatus.textContent = UPPER_ACOUSTIC_GATE.state.toUpperCase();
     upperGateStatus.dataset.state = UPPER_ACOUSTIC_GATE.state;
+  }
+
+  function updateChordCountdownDisplay(output, remainingSeconds) {
+    output.hidden = remainingSeconds <= 0;
+    if (remainingSeconds <= 0) {
+      output.textContent = "";
+      delete output.dataset.state;
+      return;
+    }
+
+    output.textContent = `CHORD ${String(Math.ceil(remainingSeconds)).padStart(2, "0")}s`;
+    output.dataset.state = remainingSeconds <= 3 ? "urgent" : "active";
   }
 
   function getPuzzleAccuracy() {
@@ -1445,6 +1550,7 @@
     puzzleSolved = false;
     completionRewardGranted = false;
     puzzleFeedbackTimer = 0;
+    puzzleCountdownTimer = 0;
     puzzleAttempts = 0;
     correctBellInputs = 0;
     levelElapsedSeconds = 0;
@@ -1462,6 +1568,7 @@
     pauseButton.setAttribute("aria-pressed", "false");
     levelCompleteOverlay.hidden = true;
     waterStatus.hidden = false;
+    environmentStatus.hidden = false;
     levelMarker.textContent = "LEVEL 01";
     areaName.textContent = "SPLIT-LANE FOUNDRY";
     puzzleTitle.textContent = "DUAL-LANE FOUNDRY CHIME";
@@ -1469,9 +1576,10 @@
       "aria-label",
       "A dark foundry with upper and lower metal lanes, six bells, two acoustic gates, and flooding lower control levers"
     );
-    TUTORIAL_STEPS[2].text = "Solve each lane separately. The lower bells open the lower gate; the upper bells open the upper gate. A wrong note resets that lane.";
+    TUTORIAL_STEPS[0].text = "Walk with A / D or the arrow keys. Use Space to jump onto the moving lifts and clear hazards. The lower walkway stays open as a safe route.";
+    TUTORIAL_STEPS[2].text = "Solve each lane separately before its chord timer expires. The lower and upper tunes have independent countdowns; a wrong note resets only that lane.";
+    TUTORIAL_STEPS[3].text = "Cooling slag spreads across the upper catwalk and becomes a solid barrier. Watch the warnings, ride the moving lifts, or return to the safe lower route.";
     TUTORIAL_STEPS[2].sequence = "LOWER A \u2192 C \u2192 B  |  UPPER D \u2192 F \u2192 E";
-    TUTORIAL_STEPS[3].text = "Each three-note tune opens its gate on the matching lane. Solve both tunes, wait for the gates to rise, then leave through either lane.";
     TUTORIAL_STEPS[1].text = "Move within a bell's range, then press E, J, or X. Tap the note button on touch screens. Press F near a lower control lever to toggle it; submerged levers are disabled.";
 
     ACOUSTIC_GATE.x = 1164;
@@ -1497,7 +1605,7 @@
     UPPER_ACOUSTIC_GATE_COLLIDER.width = UPPER_ACOUSTIC_GATE.width;
     UPPER_ACOUSTIC_GATE_COLLIDER.height = UPPER_ACOUSTIC_GATE.height;
     setCollisionLayout(
-      PLATFORMS,
+      [...PLATFORMS, ...MOVING_METAL_PLATFORMS],
       [SLAG_HAZARD],
       HAZARD_WARNING_ZONES,
       [ACOUSTIC_GATE_COLLIDER, UPPER_ACOUSTIC_GATE_COLLIDER]
@@ -1537,6 +1645,7 @@
     upperGateStatus.parentElement.hidden = false;
     upperPlayerBellInputs.length = 0;
     upperSequenceProgress = 0;
+    upperPuzzleCountdownTimer = 0;
     upperPuzzleSolved = false;
     upperCompletionRewardGranted = false;
     upperPuzzleFeedbackTimer = 0;
@@ -1582,6 +1691,8 @@
     gateParticleCursor = 0;
     acousticWaves.length = 0;
     gameTime = 0;
+    resetMovingMetalPlatforms();
+    resetSlagCrusts();
     waterSurfaceY = WATER_START_SURFACE_Y;
     waterWarningTimer = 0;
     waterWarningText = "LOWER LEVERS ACTIVE";
@@ -1610,6 +1721,7 @@
     pauseButton.setAttribute("aria-pressed", "false");
     levelCompleteOverlay.hidden = true;
     waterStatus.hidden = true;
+    environmentStatus.hidden = true;
     levelMarker.textContent = "LEVEL 02";
     areaName.textContent = "UPPER FOUNDRY";
     puzzleTitle.textContent = "UPPER FORGE CHIME";
@@ -1618,6 +1730,7 @@
       "The Upper Foundry: an elevated catwalk above molten slag with three musical bells and an acoustic gate"
     );
     TUTORIAL_STEPS[2].text = "Ring the Upper Foundry bells in order. A wrong bell resets your progress, but you can try again.";
+    TUTORIAL_STEPS[0].text = "Walk with A / D or the arrow keys. Press Space or the jump button to clear gaps above the molten slag.";
     TUTORIAL_STEPS[2].sequence = LEVEL_TWO_BELL_SEQUENCE.join(" \u2192 ");
     TUTORIAL_STEPS[3].text = "The correct tune sends a harmonic chord to the gate on the right. Wait for it to rise, then pass through.";
     TUTORIAL_STEPS[1].text = "Move within a bell's range, then press E, J, or X. On touch screens, tap the note button. Strikes outside range do not count.";
@@ -1674,6 +1787,7 @@
     resetBellPuzzle(LEVEL_TWO_BELL_SEQUENCE);
     upperPlayerBellInputs.length = 0;
     upperSequenceProgress = 0;
+    upperPuzzleCountdownTimer = 0;
     upperPuzzleSolved = false;
     upperCompletionRewardGranted = false;
     upperPuzzleFeedbackTimer = 0;
@@ -1714,6 +1828,8 @@
     gateParticleCursor = 0;
     acousticWaves.length = 0;
     gameTime = 0;
+    updateChordCountdownDisplay(puzzleTimerOutput, puzzleCountdownTimer);
+    updateChordCountdownDisplay(upperPuzzleTimerOutput, upperPuzzleCountdownTimer);
     tutorialPanel.hidden = true;
     tutorialOpenButton.hidden = false;
     levelSaveStatus.textContent = "";
@@ -1825,6 +1941,7 @@
     if (bellId !== expectedBell) {
       playerBellInputs.length = 0;
       sequenceProgress = 0;
+      puzzleCountdownTimer = 0;
       puzzleFeedbackTimer = 1.2;
       updatePuzzlePanel(`Wrong bell ${bellId} - sequence reset. Try again.`, "error", true);
       return "incorrect";
@@ -1834,8 +1951,12 @@
     correctBellInputs += 1;
     playerBellInputs.push(bellId);
     sequenceProgress = playerBellInputs.length;
+    if (sequenceProgress === 1) {
+      puzzleCountdownTimer = LOWER_CHORD_TIMEOUT_SECONDS;
+    }
     awardCorrectBellStrike(sequencePosition, "lower");
     if (sequenceProgress === CORRECT_BELL_SEQUENCE.length) {
+      puzzleCountdownTimer = 0;
       awardSequenceCompletionBonus("lower");
       puzzleSolved = true;
       ACOUSTIC_GATE.state = "opening";
@@ -1868,6 +1989,7 @@
     if (bellId !== expectedBell) {
       upperPlayerBellInputs.length = 0;
       upperSequenceProgress = 0;
+      upperPuzzleCountdownTimer = 0;
       upperPuzzleFeedbackTimer = 1.2;
       updateUpperPuzzlePanel(`Wrong upper bell ${bellId} - retry the upper tune`, "error");
       void upperPuzzleStatus.offsetWidth;
@@ -1879,8 +2001,12 @@
     correctBellInputs += 1;
     upperPlayerBellInputs.push(bellId);
     upperSequenceProgress = upperPlayerBellInputs.length;
+    if (upperSequenceProgress === 1) {
+      upperPuzzleCountdownTimer = UPPER_CHORD_TIMEOUT_SECONDS;
+    }
     awardCorrectBellStrike(sequencePosition, "upper");
     if (upperSequenceProgress === UPPER_BELL_SEQUENCE.length) {
+      upperPuzzleCountdownTimer = 0;
       awardSequenceCompletionBonus("upper");
       upperPuzzleSolved = true;
       UPPER_ACOUSTIC_GATE.state = "opening";
@@ -1916,6 +2042,149 @@
       if (upperPuzzleFeedbackTimer === 0) {
         updateUpperPuzzlePanel("Ring the upper bells in order", "");
       }
+    }
+
+    if (!puzzleSolved && sequenceProgress > 0) {
+      puzzleCountdownTimer = Math.max(0, puzzleCountdownTimer - deltaSeconds);
+      if (puzzleCountdownTimer === 0) {
+        playerBellInputs.length = 0;
+        sequenceProgress = 0;
+        puzzleFeedbackTimer = 1.8;
+        updatePuzzlePanel("Lower chord expired - sequence reset.", "error", true);
+      }
+    }
+
+    if (!upperPuzzleSolved && upperSequenceProgress > 0) {
+      upperPuzzleCountdownTimer = Math.max(0, upperPuzzleCountdownTimer - deltaSeconds);
+      if (upperPuzzleCountdownTimer === 0) {
+        upperPlayerBellInputs.length = 0;
+        upperSequenceProgress = 0;
+        upperPuzzleFeedbackTimer = 1.8;
+        updateUpperPuzzlePanel("Upper chord expired - sequence reset.", "error");
+        void upperPuzzleStatus.offsetWidth;
+        upperPuzzleStatus.classList.add("is-error-flash");
+      }
+    }
+
+    updateChordCountdownDisplay(puzzleTimerOutput, puzzleCountdownTimer);
+    updateChordCountdownDisplay(upperPuzzleTimerOutput, upperPuzzleCountdownTimer);
+  }
+
+  function updateEnvironmentalStatus() {
+    if (currentLevel !== 1) {
+      environmentStatus.hidden = true;
+      return;
+    }
+
+    environmentStatus.hidden = false;
+    const coolingCrust = SLAG_CRUSTS.find((crust) => crust.state === "cooling");
+    const blockedCount = SLAG_CRUSTS.filter((crust) => crust.state === "blocked").length;
+    const upcomingCrust = SLAG_CRUSTS.find((crust) => crust.state === "normal");
+    let message = "UPPER ROUTE CLEAR";
+    let state = "active";
+
+    if (coolingCrust) {
+      message = `WARNING: SLAG COOLING AT X=${coolingCrust.x} - ROUTE WILL BLOCK`;
+      state = "warning";
+    } else if (upcomingCrust && upcomingCrust.startsAt - gameTime <= 10000) {
+      const secondsUntilSpread = Math.max(0, Math.ceil((upcomingCrust.startsAt - gameTime) / 1000));
+      message = `WARNING: SLAG SPREADING IN 00:${String(secondsUntilSpread).padStart(2, "0")}`;
+      state = "warning";
+    } else if (blockedCount > 0) {
+      message = `UPPER CATWALK BLOCKED IN ${blockedCount} SPOT${blockedCount === 1 ? "" : "S"} - USE LIFTS OR LOWER ROUTE`;
+      state = "blocked";
+    }
+
+    if (environmentStatus.textContent !== message) {
+      environmentStatus.textContent = message;
+    }
+    environmentStatus.dataset.state = state;
+  }
+
+  function syncSlagCrustColliders() {
+    const activeColliders = currentLevel === 1
+      ? SLAG_CRUSTS.flatMap((crust, index) => {
+        if (crust.state !== "blocked") {
+          return [];
+        }
+        const collider = SLAG_CRUST_COLLIDERS[index];
+        collider.x = crust.x;
+        collider.y = crust.y - crust.height;
+        collider.width = crust.width;
+        collider.height = crust.height;
+        return [collider];
+      })
+      : [];
+    const persistentColliders = SOLID_COLLIDERS.filter(
+      (collider) => !SLAG_CRUST_COLLIDERS.includes(collider)
+    );
+    SOLID_COLLIDERS.splice(0, SOLID_COLLIDERS.length, ...persistentColliders, ...activeColliders);
+  }
+
+  function updateSlagCrusts() {
+    if (currentLevel !== 1) {
+      return;
+    }
+
+    let stateChanged = false;
+    for (const crust of SLAG_CRUSTS) {
+      const elapsed = gameTime - crust.startsAt;
+      const nextState = elapsed < 0
+        ? "normal"
+        : elapsed < SLAG_COOLING_DURATION_MS
+          ? "cooling"
+          : "blocked";
+      if (crust.state !== nextState) {
+        crust.state = nextState;
+        stateChanged = true;
+      }
+    }
+
+    if (stateChanged) {
+      syncSlagCrustColliders();
+    }
+    updateEnvironmentalStatus();
+  }
+
+  function resetSlagCrusts() {
+    for (const crust of SLAG_CRUSTS) {
+      crust.state = "normal";
+    }
+    syncSlagCrustColliders();
+    updateEnvironmentalStatus();
+  }
+
+  function updateMovingMetalPlatforms(deltaSeconds) {
+    if (currentLevel !== 1) {
+      return;
+    }
+
+    for (const platform of MOVING_METAL_PLATFORMS) {
+      const playerBounds = getPlayerBounds();
+      const wasRiding = player.onGround &&
+        Math.abs(playerBounds.y + playerBounds.height - platform.y) <= 2 &&
+        playerBounds.x < platform.x + platform.width &&
+        playerBounds.x + playerBounds.width > platform.x;
+      const previousX = platform.x;
+      platform.x += platform.speed * platform.direction * deltaSeconds;
+      if (platform.x < platform.minX) {
+        platform.x = platform.minX;
+        platform.direction = 1;
+      } else if (platform.x > platform.maxX) {
+        platform.x = platform.maxX;
+        platform.direction = -1;
+      }
+
+      if (wasRiding) {
+        player.x += platform.x - previousX;
+      }
+    }
+  }
+
+  function resetMovingMetalPlatforms() {
+    for (const platform of MOVING_METAL_PLATFORMS) {
+      platform.x = platform.initialX;
+      platform.direction = platform.initialDirection;
     }
   }
 
@@ -2371,6 +2640,52 @@
     }
   }
 
+  function drawCoolingSlagCrusts(time) {
+    for (const crust of SLAG_CRUSTS) {
+      if (crust.state === "normal") {
+        continue;
+      }
+
+      ctx.save();
+      if (crust.state === "cooling") {
+        ctx.globalAlpha = 0.78 + Math.sin(time / 95 + crust.x) * 0.18;
+      }
+      ctx.drawImage(
+        SLAG_CRUST_SPRITES[crust.state],
+        crust.x,
+        crust.y - crust.height - 6,
+        crust.width,
+        crust.height + 6
+      );
+      ctx.restore();
+    }
+  }
+
+  function drawMovingMetalPlatforms(time) {
+    for (let index = 0; index < MOVING_METAL_PLATFORMS.length; index += 1) {
+      const platform = MOVING_METAL_PLATFORMS[index];
+      const glint = 0.55 + Math.sin(time / 170 + index * 1.8) * 0.18;
+      rect(platform.x - 4, platform.y + platform.height, platform.width + 8, 3, "#171b1b");
+      rect(platform.x, platform.y + 4, platform.width, platform.height - 4, "#3b403d");
+      rect(platform.x, platform.y, platform.width, 4, "#b2a27b");
+      rect(platform.x + 3, platform.y + 4, platform.width - 6, 2, "#777361");
+      for (let markerX = platform.x + 14; markerX < platform.x + platform.width - 8; markerX += 25) {
+        rect(markerX, platform.y + 7, 2, 3, `rgba(224, 204, 157, ${glint})`);
+      }
+      for (const boltX of [platform.x + 7, platform.x + platform.width - 7]) {
+        ctx.beginPath();
+        ctx.arc(boltX, platform.y + 2, 2, 0, Math.PI * 2);
+        ctx.fillStyle = "#ead6a1";
+        ctx.fill();
+      }
+      strokeLine(
+        [[platform.x + 10, platform.y - 5], [platform.x + platform.width - 10, platform.y - 5]],
+        "rgba(144, 151, 139, 0.48)",
+        1
+      );
+    }
+  }
+
   function drawLevelTwoPlatforms() {
     for (const platform of LEVEL_TWO_PLATFORMS) {
       if (platform.oneWay) {
@@ -2710,10 +3025,12 @@
     return {
       inputs: playerBellInputs.slice(),
       sequenceProgress,
+      puzzleCountdownTimer,
       puzzleSolved,
       completionRewardGranted,
       upperInputs: upperPlayerBellInputs.slice(),
       upperSequenceProgress,
+      upperPuzzleCountdownTimer,
       upperPuzzleSolved,
       upperCompletionRewardGranted,
       gateState: ACOUSTIC_GATE.state,
@@ -2732,10 +3049,12 @@
   function restorePuzzleState(snapshot) {
     playerBellInputs.splice(0, playerBellInputs.length, ...snapshot.inputs);
     sequenceProgress = snapshot.sequenceProgress;
+    puzzleCountdownTimer = snapshot.puzzleCountdownTimer;
     puzzleSolved = snapshot.puzzleSolved;
     completionRewardGranted = snapshot.completionRewardGranted;
     upperPlayerBellInputs.splice(0, upperPlayerBellInputs.length, ...snapshot.upperInputs);
     upperSequenceProgress = snapshot.upperSequenceProgress;
+    upperPuzzleCountdownTimer = snapshot.upperPuzzleCountdownTimer;
     upperPuzzleSolved = snapshot.upperPuzzleSolved;
     upperCompletionRewardGranted = snapshot.upperCompletionRewardGranted;
     ACOUSTIC_GATE.state = snapshot.gateState;
@@ -3158,6 +3477,8 @@
     if (!gamePaused && !levelComplete) {
       gameTime += deltaSeconds * 1000;
       levelElapsedSeconds += deltaSeconds;
+      updateMovingMetalPlatforms(deltaSeconds);
+      updateSlagCrusts();
       updateWaterSystem(deltaSeconds);
       updatePlayer(deltaSeconds);
       updateBells(deltaSeconds);
@@ -3177,6 +3498,8 @@
       drawWalkwayHazardGaps();
       drawSlagChannel(gameTime);
       drawForegroundMachinery();
+      drawCoolingSlagCrusts(gameTime);
+      drawMovingMetalPlatforms(gameTime);
       drawLowerControlLevers(gameTime);
       drawRisingWater(gameTime);
     } else {
