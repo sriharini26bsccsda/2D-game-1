@@ -5,6 +5,9 @@
   const ctx = canvas.getContext("2d", { alpha: false });
   const WIDTH = 1280;
   const HEIGHT = 720;
+  const PLAYER_WIDTH = 32;
+  const PLAYER_HEIGHT = 48;
+  const PLAYER_GROUND_Y = HEIGHT - 163;
   const embers = Array.from({ length: 34 }, (_, index) => ({
     x: (index * 197 + 83) % WIDTH,
     y: (index * 113 + 90) % 575,
@@ -12,6 +15,35 @@
     size: 1 + (index % 3) * 0.45,
     phase: index * 1.71
   }));
+  const player = {
+    x: WIDTH / 2,
+    y: PLAYER_GROUND_Y - PLAYER_HEIGHT,
+    vx: 0,
+    facing: 1,
+    state: "idle",
+    animationTime: 0,
+    strikeTimer: 0
+  };
+  const pressedKeys = new Set();
+  const movementKeys = new Set(["ArrowLeft", "ArrowRight", "KeyA", "KeyD", "KeyJ", "KeyX"]);
+
+  window.addEventListener("keydown", (event) => {
+    if (movementKeys.has(event.code)) {
+      event.preventDefault();
+      pressedKeys.add(event.code);
+    }
+    if ((event.code === "KeyJ" || event.code === "KeyX") && !event.repeat) {
+      player.strikeTimer = 0.34;
+    }
+  });
+
+  window.addEventListener("keyup", (event) => {
+    pressedKeys.delete(event.code);
+  });
+
+  window.addEventListener("blur", () => {
+    pressedKeys.clear();
+  });
 
   function rect(x, y, width, height, color) {
     ctx.fillStyle = color;
@@ -409,10 +441,114 @@
     rect(0, 0, WIDTH, 175, topShade);
   }
 
+  function updatePlayer(deltaSeconds) {
+    const movingLeft = pressedKeys.has("ArrowLeft") || pressedKeys.has("KeyA");
+    const movingRight = pressedKeys.has("ArrowRight") || pressedKeys.has("KeyD");
+    const direction = Number(movingRight) - Number(movingLeft);
+
+    player.vx = direction * 210;
+    player.x = Math.max(
+      PLAYER_WIDTH / 2,
+      Math.min(WIDTH - PLAYER_WIDTH / 2, player.x + player.vx * deltaSeconds)
+    );
+    if (direction !== 0) {
+      player.facing = direction;
+    }
+
+    player.strikeTimer = Math.max(0, player.strikeTimer - deltaSeconds);
+    player.state = player.strikeTimer > 0 ? "striking" : direction === 0 ? "idle" : "walking";
+    player.animationTime += deltaSeconds;
+  }
+
+  function drawPlayer() {
+    const walking = player.state === "walking";
+    const striking = player.state === "striking";
+    const walkCycle = Math.sin(player.animationTime * 13);
+    const idleBob = player.state === "idle" ? Math.sin(player.animationTime * 3.2) * 0.7 : 0;
+    const left = player.x - PLAYER_WIDTH / 2;
+    const top = player.y + idleBob;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.52)";
+    ctx.beginPath();
+    ctx.ellipse(player.x, PLAYER_GROUND_Y + 2, 15, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(left, top);
+    if (player.facing < 0) {
+      ctx.translate(PLAYER_WIDTH, 0);
+      ctx.scale(-1, 1);
+    }
+
+    // Compact furnace-worker armor, with leg and arm movement for the walk cycle.
+    const legSwing = walking ? walkCycle * 3 : 0;
+    const leftLegOffset = striking ? 0 : legSwing;
+    const rightLegOffset = striking ? 1 : -legSwing;
+    rect(8 + leftLegOffset, 31, 7, 12, "#39413e");
+    rect(6 + leftLegOffset, 42, 10, 5, "#252b29");
+    rect(18 + rightLegOffset, 31, 7, 12, "#303835");
+    rect(17 + rightLegOffset, 42, 10, 5, "#202624");
+    rect(7 + leftLegOffset, 42, 4, 2, "#c27738");
+    rect(18 + rightLegOffset, 42, 4, 2, "#c27738");
+
+    rect(7, 14, 18, 19, "#4e5952");
+    rect(9, 16, 14, 14, "#667166");
+    rect(10, 17, 12, 2, "#a08e68");
+    rect(13, 20, 6, 8, "#3d4943");
+    rect(14, 21, 4, 5, "#e07b37");
+    rect(6, 30, 20, 3, "#202725");
+
+    if (striking) {
+      rect(3, 17, 6, 12, "#39413e");
+      rect(1, 26, 7, 5, "#202725");
+      rect(23, 16, 7, 6, "#566159");
+      rect(28, 17, 9, 5, "#c77a3b");
+      rect(35, 16, 3, 7, "#f7bd61");
+      ctx.strokeStyle = "rgba(255, 195, 91, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(31, 21, 11, -0.9, 0.75);
+      ctx.stroke();
+    } else {
+      const armSwing = walking ? walkCycle * 2 : 0;
+      rect(2, 17 + armSwing, 6, 13, "#39413e");
+      rect(1, 28 + armSwing, 7, 5, "#bb7138");
+      rect(24, 17 - armSwing, 6, 13, "#424c46");
+      rect(24, 28 - armSwing, 7, 5, "#bb7138");
+      rect(2, 18 + armSwing, 5, 2, "#899080");
+      rect(25, 18 - armSwing, 4, 2, "#899080");
+    }
+
+    rect(6, 8, 20, 8, "#303833");
+    rect(7, 3, 18, 9, "#707466");
+    rect(10, 1, 12, 3, "#9a9075");
+    rect(8, 6, 16, 3, "#d08b48");
+    rect(12, 9, 9, 3, "#202725");
+    rect(14, 9, 5, 2, "#ffd17a");
+    rect(5, 12, 3, 3, "#c0783c");
+    rect(24, 12, 3, 3, "#c0783c");
+
+    ctx.restore();
+  }
+
+  function drawControls() {
+    ctx.save();
+    ctx.fillStyle = "rgba(9, 11, 12, 0.62)";
+    ctx.fillRect(1000, 19, 250, 48);
+    ctx.fillStyle = "#d4c3a5";
+    ctx.font = "600 10px Segoe UI, Arial, sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText("MOVE   A / D  OR  \u2190 / \u2192", 1236, 38);
+    ctx.fillStyle = "#b87943";
+    ctx.fillText("STRIKE   J / X", 1236, 54);
+    ctx.restore();
+  }
+
   let lastTime = 0;
   function render(timestamp) {
     const deltaSeconds = lastTime === 0 ? 0 : Math.min((timestamp - lastTime) / 1000, 0.05);
     lastTime = timestamp;
+    updatePlayer(deltaSeconds);
 
     drawBackground(timestamp);
     drawPipesAndGauges(timestamp);
@@ -422,6 +558,8 @@
     drawForegroundMachinery();
     drawEmbers(deltaSeconds);
     drawAtmosphere();
+    drawPlayer();
+    drawControls();
 
     requestAnimationFrame(render);
   }
