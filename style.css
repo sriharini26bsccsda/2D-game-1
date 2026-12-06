@@ -33,6 +33,48 @@ canvas {
   height: 100%;
 }
 
+.touch-controls {
+  display: none;
+}
+
+.touch-controls button {
+  display: grid;
+  width: clamp(40px, 5vw, 58px);
+  height: clamp(40px, 5vw, 58px);
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(201, 178, 135, 0.55);
+  border-radius: 8px;
+  background: rgba(15, 18, 18, 0.74);
+  color: #e0cba3;
+  font: 600 21px/1 "Segoe UI", Arial, sans-serif;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-controls button:active {
+  border-color: #ef9a4c;
+  background: rgba(116, 55, 27, 0.82);
+  color: #fff0c4;
+}
+
+.touch-movement,
+.touch-actions {
+  position: absolute;
+  bottom: 14px;
+  display: flex;
+  gap: 8px;
+}
+
+.touch-movement {
+  left: 16px;
+}
+
+.touch-actions {
+  right: 16px;
+}
+
 .scene-caption {
   position: absolute;
   top: 24px;
@@ -64,5 +106,11 @@ canvas {
   .scene {
     width: 100vw;
     height: auto;
+  }
+}
+
+@media (pointer: coarse), (max-width: 700px) {
+  .touch-controls {
+    display: block;
   }
 }

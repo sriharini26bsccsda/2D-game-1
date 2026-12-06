@@ -8,6 +8,15 @@
   const PLAYER_WIDTH = 32;
   const PLAYER_HEIGHT = 48;
   const PLAYER_GROUND_Y = HEIGHT - 163;
+  const GRAVITY = 1450;
+  const JUMP_SPEED = 520;
+  const MAX_RUN_SPEED = 220;
+  const PLAYER_PLATFORMS = [
+    { x: 0, y: PLAYER_GROUND_Y, width: WIDTH, height: HEIGHT - PLAYER_GROUND_Y },
+    { x: 106, y: 489, width: 300, height: 8, oneWay: true },
+    { x: 490, y: 489, width: 300, height: 8, oneWay: true },
+    { x: 874, y: 489, width: 300, height: 8, oneWay: true }
+  ];
   const embers = Array.from({ length: 34 }, (_, index) => ({
     x: (index * 197 + 83) % WIDTH,
     y: (index * 113 + 90) % 575,
@@ -19,18 +28,25 @@
     x: WIDTH / 2,
     y: PLAYER_GROUND_Y - PLAYER_HEIGHT,
     vx: 0,
+    vy: 0,
     facing: 1,
     state: "idle",
+    onGround: true,
+    jumpRequested: false,
     animationTime: 0,
     strikeTimer: 0
   };
   const pressedKeys = new Set();
-  const movementKeys = new Set(["ArrowLeft", "ArrowRight", "KeyA", "KeyD", "KeyJ", "KeyX"]);
+  const movementKeys = new Set(["ArrowLeft", "ArrowRight", "KeyA", "KeyD"]);
 
   window.addEventListener("keydown", (event) => {
-    if (movementKeys.has(event.code)) {
+    if (movementKeys.has(event.code) || event.code === "Space") {
       event.preventDefault();
-      pressedKeys.add(event.code);
+      if (movementKeys.has(event.code)) {
+        pressedKeys.add(event.code);
+      } else if (!event.repeat) {
+        player.jumpRequested = true;
+      }
     }
     if ((event.code === "KeyJ" || event.code === "KeyX") && !event.repeat) {
       player.strikeTimer = 0.34;
@@ -43,6 +59,33 @@
 
   window.addEventListener("blur", () => {
     pressedKeys.clear();
+  });
+
+  const touchKeyByControl = { left: "ArrowLeft", right: "ArrowRight" };
+  document.querySelectorAll("[data-control]").forEach((button) => {
+    const control = button.dataset.control;
+    const key = touchKeyByControl[control];
+
+    button.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      if (key) {
+        pressedKeys.add(key);
+      } else if (control === "jump") {
+        player.jumpRequested = true;
+      } else if (control === "strike") {
+        player.strikeTimer = 0.34;
+      }
+    });
+
+    const releaseControl = () => {
+      if (key) {
+        pressedKeys.delete(key);
+      }
+    };
+    button.addEventListener("pointerup", releaseControl);
+    button.addEventListener("pointercancel", releaseControl);
+    button.addEventListener("lostpointercapture", releaseControl);
   });
 
   function rect(x, y, width, height, color) {
@@ -445,24 +488,99 @@
     const movingLeft = pressedKeys.has("ArrowLeft") || pressedKeys.has("KeyA");
     const movingRight = pressedKeys.has("ArrowRight") || pressedKeys.has("KeyD");
     const direction = Number(movingRight) - Number(movingLeft);
+    const acceleration = player.onGround ? 1700 : 850;
 
-    player.vx = direction * 210;
-    player.x = Math.max(
-      PLAYER_WIDTH / 2,
-      Math.min(WIDTH - PLAYER_WIDTH / 2, player.x + player.vx * deltaSeconds)
-    );
     if (direction !== 0) {
+      player.vx = Math.max(
+        -MAX_RUN_SPEED,
+        Math.min(MAX_RUN_SPEED, player.vx + direction * acceleration * deltaSeconds)
+      );
       player.facing = direction;
+    } else {
+      const friction = player.onGround ? 1900 : 450;
+      const slowing = friction * deltaSeconds;
+      player.vx = Math.abs(player.vx) <= slowing
+        ? 0
+        : player.vx - Math.sign(player.vx) * slowing;
+    }
+
+    if (player.jumpRequested && player.onGround) {
+      player.vy = -JUMP_SPEED;
+      player.onGround = false;
+    }
+    player.jumpRequested = false;
+
+    player.x += player.vx * deltaSeconds;
+    player.x = Math.max(PLAYER_WIDTH / 2, Math.min(WIDTH - PLAYER_WIDTH / 2, player.x));
+    for (const platform of PLAYER_PLATFORMS) {
+      const overlapsVertically =
+        player.y < platform.y + platform.height &&
+        player.y + PLAYER_HEIGHT > platform.y;
+      const overlapsHorizontally =
+        player.x + PLAYER_WIDTH / 2 > platform.x &&
+        player.x - PLAYER_WIDTH / 2 < platform.x + platform.width;
+      if (!platform.oneWay && overlapsVertically && overlapsHorizontally) {
+        if (player.vx > 0) {
+          player.x = platform.x - PLAYER_WIDTH / 2;
+          player.vx = 0;
+        } else if (player.vx < 0) {
+          player.x = platform.x + platform.width + PLAYER_WIDTH / 2;
+          player.vx = 0;
+        }
+      }
+    }
+
+    if (player.x === PLAYER_WIDTH / 2 && player.vx < 0) {
+      player.vx = 0;
+    } else if (player.x === WIDTH - PLAYER_WIDTH / 2 && player.vx > 0) {
+      player.vx = 0;
+    }
+
+    const previousY = player.y;
+    if (!player.onGround) {
+      player.vy = Math.min(player.vy + GRAVITY * deltaSeconds, 900);
+      player.y += player.vy * deltaSeconds;
+    }
+
+    player.onGround = false;
+    for (const platform of PLAYER_PLATFORMS) {
+      const overlapsHorizontally =
+        player.x + PLAYER_WIDTH / 2 > platform.x &&
+        player.x - PLAYER_WIDTH / 2 < platform.x + platform.width;
+      if (!overlapsHorizontally) {
+        continue;
+      }
+
+      const previousBottom = previousY + PLAYER_HEIGHT;
+      const currentBottom = player.y + PLAYER_HEIGHT;
+      if (player.vy >= 0 && previousBottom <= platform.y && currentBottom >= platform.y) {
+        player.y = platform.y - PLAYER_HEIGHT;
+        player.vy = 0;
+        player.onGround = true;
+      } else if (
+        !platform.oneWay &&
+        player.vy < 0 &&
+        previousY >= platform.y + platform.height &&
+        player.y <= platform.y + platform.height
+      ) {
+        player.y = platform.y + platform.height;
+        player.vy = 0;
+      }
     }
 
     player.strikeTimer = Math.max(0, player.strikeTimer - deltaSeconds);
-    player.state = player.strikeTimer > 0 ? "striking" : direction === 0 ? "idle" : "walking";
+    player.state = player.strikeTimer > 0
+      ? "striking"
+      : !player.onGround
+        ? "jumping"
+        : Math.abs(player.vx) > 8 ? "walking" : "idle";
     player.animationTime += deltaSeconds;
   }
 
   function drawPlayer() {
     const walking = player.state === "walking";
     const striking = player.state === "striking";
+    const jumping = player.state === "jumping";
     const walkCycle = Math.sin(player.animationTime * 13);
     const idleBob = player.state === "idle" ? Math.sin(player.animationTime * 3.2) * 0.7 : 0;
     const left = player.x - PLAYER_WIDTH / 2;
@@ -484,12 +602,19 @@
     const legSwing = walking ? walkCycle * 3 : 0;
     const leftLegOffset = striking ? 0 : legSwing;
     const rightLegOffset = striking ? 1 : -legSwing;
-    rect(8 + leftLegOffset, 31, 7, 12, "#39413e");
-    rect(6 + leftLegOffset, 42, 10, 5, "#252b29");
-    rect(18 + rightLegOffset, 31, 7, 12, "#303835");
-    rect(17 + rightLegOffset, 42, 10, 5, "#202624");
-    rect(7 + leftLegOffset, 42, 4, 2, "#c27738");
-    rect(18 + rightLegOffset, 42, 4, 2, "#c27738");
+    if (jumping) {
+      rect(8, 31, 7, 9, "#39413e");
+      rect(6, 37, 10, 5, "#252b29");
+      rect(18, 30, 7, 10, "#303835");
+      rect(19, 38, 10, 5, "#202624");
+    } else {
+      rect(8 + leftLegOffset, 31, 7, 12, "#39413e");
+      rect(6 + leftLegOffset, 42, 10, 5, "#252b29");
+      rect(18 + rightLegOffset, 31, 7, 12, "#303835");
+      rect(17 + rightLegOffset, 42, 10, 5, "#202624");
+      rect(7 + leftLegOffset, 42, 4, 2, "#c27738");
+      rect(18 + rightLegOffset, 42, 4, 2, "#c27738");
+    }
 
     rect(7, 14, 18, 19, "#4e5952");
     rect(9, 16, 14, 14, "#667166");
@@ -509,6 +634,13 @@
       ctx.beginPath();
       ctx.arc(31, 21, 11, -0.9, 0.75);
       ctx.stroke();
+    } else if (jumping) {
+      rect(2, 14, 6, 12, "#39413e");
+      rect(1, 12, 7, 5, "#bb7138");
+      rect(24, 14, 6, 12, "#424c46");
+      rect(24, 12, 7, 5, "#bb7138");
+      rect(2, 15, 5, 2, "#899080");
+      rect(25, 15, 4, 2, "#899080");
     } else {
       const armSwing = walking ? walkCycle * 2 : 0;
       rect(2, 17 + armSwing, 6, 13, "#39413e");
@@ -534,13 +666,15 @@
   function drawControls() {
     ctx.save();
     ctx.fillStyle = "rgba(9, 11, 12, 0.62)";
-    ctx.fillRect(1000, 19, 250, 48);
+    ctx.fillRect(1000, 14, 250, 65);
     ctx.fillStyle = "#d4c3a5";
     ctx.font = "600 10px Segoe UI, Arial, sans-serif";
     ctx.textAlign = "right";
-    ctx.fillText("MOVE   A / D  OR  \u2190 / \u2192", 1236, 38);
+    ctx.fillText("MOVE   A / D  OR  \u2190 / \u2192", 1236, 32);
     ctx.fillStyle = "#b87943";
-    ctx.fillText("STRIKE   J / X", 1236, 54);
+    ctx.fillText("JUMP   SPACE", 1236, 50);
+    ctx.fillStyle = "#d4c3a5";
+    ctx.fillText("STRIKE   J / X", 1236, 68);
     ctx.restore();
   }
 
