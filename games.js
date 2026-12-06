@@ -61,6 +61,7 @@
   const PLAYER_WIDTH = 32;
   const PLAYER_HEIGHT = 48;
   const PLAYER_GROUND_Y = HEIGHT - 163;
+  const UPPER_LANE_Y = 412;
   const SLAG_CHANNEL_Y = 588;
   const LEVEL_PROGRESS_KEY = "emberworks.progress.v1";
 
@@ -178,7 +179,7 @@
       height: HEIGHT - PLAYER_GROUND_Y
     })),
     { x: 38, y: 489, width: 260, height: 10, oneWay: true },
-    { x: 0, y: 412, width: WIDTH, height: 10, oneWay: true }
+    { x: 0, y: UPPER_LANE_Y, width: WIDTH, height: 10, oneWay: true }
   ];
   const LEVEL_TWO_PLATFORMS = [
     { x: 0, y: PLAYER_GROUND_Y, width: 280, height: HEIGHT - PLAYER_GROUND_Y },
@@ -224,7 +225,7 @@
     x: 1164,
     y: 256,
     width: 108,
-    height: 412 - 256,
+    height: UPPER_LANE_Y - 256,
     state: levelComplete ? "unlocked" : "locked",
     openProgress: levelComplete ? 1 : 0,
     particleTimer: 0
@@ -1433,7 +1434,7 @@
     UPPER_ACOUSTIC_GATE.x = 1164;
     UPPER_ACOUSTIC_GATE.y = 256;
     UPPER_ACOUSTIC_GATE.width = 108;
-    UPPER_ACOUSTIC_GATE.height = 412 - UPPER_ACOUSTIC_GATE.y;
+    UPPER_ACOUSTIC_GATE.height = UPPER_LANE_Y - UPPER_ACOUSTIC_GATE.y;
     UPPER_ACOUSTIC_GATE.state = "locked";
     UPPER_ACOUSTIC_GATE.openProgress = 0;
     UPPER_ACOUSTIC_GATE.particleTimer = 0;
@@ -2041,11 +2042,18 @@
   }
 
   function drawPlatforms() {
-    path([[0, 412], [WIDTH, 412], [WIDTH, 435], [0, 435]], "#353631");
-    rect(0, 411, WIDTH, 5, "#a09472");
-    rect(0, 433, WIDTH, 4, "#141717");
+    path(
+      [[0, UPPER_LANE_Y], [WIDTH, UPPER_LANE_Y], [WIDTH, UPPER_LANE_Y + 23], [0, UPPER_LANE_Y + 23]],
+      "#353631"
+    );
+    rect(0, UPPER_LANE_Y - 1, WIDTH, 5, "#a09472");
+    rect(0, UPPER_LANE_Y + 21, WIDTH, 4, "#141717");
     for (let x = 18; x < WIDTH; x += 38) {
-      path([[x, 417], [x + 19, 417], [x + 15, 425], [x - 4, 425]], "#4d4b43");
+      path(
+        [[x, UPPER_LANE_Y + 5], [x + 19, UPPER_LANE_Y + 5],
+          [x + 15, UPPER_LANE_Y + 13], [x - 4, UPPER_LANE_Y + 13]],
+        "#4d4b43"
+      );
     }
 
     for (const platform of PLATFORMS) {
@@ -2063,13 +2071,13 @@
       }
     }
     for (const x of [20, 320, 590, 850, 1114, 1244]) {
-      rect(x, 435, 9, 116, "#272a28");
+      rect(x, UPPER_LANE_Y + 23, 9, PLAYER_GROUND_Y - UPPER_LANE_Y - 23, "#272a28");
       rect(x - 5, 548, 19, 7, "#5b5548");
     }
     ctx.fillStyle = "rgba(214, 193, 148, 0.62)";
     ctx.font = "700 8px Segoe UI, Arial, sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText("UPPER CATWALK", 320, 403);
+    ctx.fillText("UPPER CATWALK", 320, UPPER_LANE_Y - 9);
     ctx.fillText("LOWER WALKWAY", 320, 546);
 
     path([[0, 557], [1280, 557], [1280, 720], [0, 720]], "#202322");
