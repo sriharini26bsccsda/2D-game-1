@@ -107,6 +107,8 @@
   let puzzleSolved = false;
   let completionRewardGranted = false;
   let currentScore = 0;
+  let gamePaused = false;
+  let gameTime = 0;
   const scoredSequencePositions = new Set();
   let sequenceBonusAwarded = false;
   let puzzleFeedbackTimer = 0;
@@ -123,6 +125,7 @@
   const puzzleCount = document.getElementById("puzzle-count");
   const puzzleMessage = document.getElementById("puzzle-message");
   const scoreValue = document.getElementById("score-value");
+  const gateStatus = document.getElementById("gate-status");
   const checkpointFeedback = document.getElementById("checkpoint-feedback");
   const TUTORIAL_STEPS = [
     {
@@ -170,6 +173,9 @@
   const activeBellVoices = [];
   const MAX_ACTIVE_BELL_VOICES = 2;
   const muteButton = document.getElementById("bell-mute");
+  const pauseButton = document.getElementById("game-pause");
+  const pauseOverlay = document.getElementById("pause-overlay");
+  const resumeButton = document.getElementById("resume-game");
   const volumeSlider = document.getElementById("bell-volume");
   const volumeOutput = document.getElementById("bell-volume-value");
   const player = {
@@ -193,11 +199,28 @@
 
   window.addEventListener("keydown", (event) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
-    if (
-      target &&
-      (target.closest("input, select, textarea, [contenteditable='true']") ||
-        (event.code === "Space" && target.closest("button")))
-    ) {
+    if (target && target.closest("input, select, textarea, [contenteditable='true']")) {
+      return;
+    }
+
+    if ((event.code === "KeyP" || event.code === "Escape") && !event.repeat) {
+      event.preventDefault();
+      togglePause();
+      return;
+    }
+
+    if (gamePaused) {
+      if (event.code === "Tab") {
+        event.preventDefault();
+        resumeButton.focus();
+      } else if (event.code === "KeyM" && !event.repeat) {
+        event.preventDefault();
+        toggleBellMute();
+      }
+      return;
+    }
+
+    if (event.code === "Space" && target && target.closest("button")) {
       return;
     }
 
@@ -235,6 +258,9 @@
 
     button.addEventListener("pointerdown", (event) => {
       event.preventDefault();
+      if (gamePaused) {
+        return;
+      }
       button.setPointerCapture(event.pointerId);
       if (key) {
         pressedKeys.add(key);
@@ -259,6 +285,8 @@
 
   canvas.addEventListener("click", strikeNearbyBell);
   muteButton.addEventListener("click", toggleBellMute);
+  pauseButton.addEventListener("click", togglePause);
+  resumeButton.addEventListener("click", () => setGamePaused(false));
   volumeSlider.addEventListener("input", () => {
     bellVolume = Number(volumeSlider.value);
     updateBellAudioOutput();
@@ -564,6 +592,34 @@
     updateBellAudioOutput();
   }
 
+  function togglePause() {
+    setGamePaused(!gamePaused);
+  }
+
+  function setGamePaused(paused) {
+    if (gamePaused === paused) {
+      return;
+    }
+
+    gamePaused = paused;
+    pressedKeys.clear();
+    pauseOverlay.hidden = !paused;
+    pauseButton.textContent = paused ? "RESUME (P)" : "PAUSE (P)";
+    pauseButton.setAttribute("aria-pressed", String(paused));
+    if (paused) {
+      resumeButton.focus();
+    } else {
+      pauseButton.focus();
+    }
+
+    if (audioContext) {
+      const audioAction = paused ? audioContext.suspend() : audioContext.resume();
+      audioAction.catch((error) => {
+        console.error(`Could not ${paused ? "pause" : "resume"} foundry audio.`, error);
+      });
+    }
+  }
+
   function stopBellVoice(voice, time) {
     if (voice.stopping) {
       return;
@@ -675,6 +731,7 @@
     ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
     if (ACOUSTIC_GATE.openProgress === 1) {
       ACOUSTIC_GATE.state = "unlocked";
+      updateGateStatus();
       updatePuzzlePanel("Tune complete - acoustic gate unlocked!", "solved");
     }
   }
@@ -713,6 +770,10 @@
   }
 
   function strikeNearbyBell() {
+    if (gamePaused) {
+      return false;
+    }
+
     const bell = getBellInRange();
     if (!bell || bell.cooldownTimer > 0) {
       player.nearbyBellId = bell ? bell.id : null;
@@ -774,6 +835,11 @@
 
   function updateScoreDisplay() {
     scoreValue.textContent = currentScore.toLocaleString();
+  }
+
+  function updateGateStatus() {
+    gateStatus.textContent = ACOUSTIC_GATE.state.toUpperCase();
+    gateStatus.dataset.state = ACOUSTIC_GATE.state;
   }
 
   function awardCorrectBellStrike(sequencePosition) {
@@ -866,6 +932,7 @@
       ACOUSTIC_GATE.state = "opening";
       ACOUSTIC_GATE.openProgress = 0;
       ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height;
+      updateGateStatus();
       if (!completionRewardGranted) {
         completionRewardGranted = true;
         puzzleFeedbackTimer = 0;
@@ -893,6 +960,10 @@
   }
 
   function performStrike() {
+    if (gamePaused) {
+      return;
+    }
+
     if (!strikeNearbyBell()) {
       player.strikeTimer = 0.34;
     }
@@ -1417,6 +1488,7 @@
     ACOUSTIC_GATE.state = snapshot.gateState;
     ACOUSTIC_GATE.openProgress = snapshot.gateOpenProgress;
     ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
+    updateGateStatus();
     acousticWaves.length = 0;
 
     if (puzzleSolved) {
@@ -1766,33 +1838,36 @@
     ctx.restore();
   }
 
-  let lastTime = 0;
+  let lastTime = null;
   function render(timestamp) {
-    const deltaSeconds = lastTime === 0 ? 0 : Math.min((timestamp - lastTime) / 1000, 0.05);
+    const deltaSeconds = lastTime === null ? 0 : Math.min((timestamp - lastTime) / 1000, 0.05);
     lastTime = timestamp;
-    updatePlayer(deltaSeconds);
-    updateBells(deltaSeconds);
-    updatePuzzle(deltaSeconds);
-    updateAcousticGate(deltaSeconds);
-    updateAcousticWaves(deltaSeconds);
-    updateCheckpointFeedback(deltaSeconds);
+    if (!gamePaused) {
+      gameTime += deltaSeconds * 1000;
+      updatePlayer(deltaSeconds);
+      updateBells(deltaSeconds);
+      updatePuzzle(deltaSeconds);
+      updateAcousticGate(deltaSeconds);
+      updateAcousticWaves(deltaSeconds);
+      updateCheckpointFeedback(deltaSeconds);
+    }
 
-    drawBackground(timestamp);
-    drawPipesAndGauges(timestamp);
-    drawFurnaces(timestamp);
-    drawBells(timestamp);
+    drawBackground(gameTime);
+    drawPipesAndGauges(gameTime);
+    drawFurnaces(gameTime);
+    drawBells(gameTime);
     drawPlatforms();
     drawWalkwayHazardGaps();
-    drawSlagChannel(timestamp);
+    drawSlagChannel(gameTime);
     drawForegroundMachinery();
-    drawAcousticGate(timestamp);
-    drawCheckpoint(timestamp);
-    drawEmbers(deltaSeconds);
+    drawAcousticGate(gameTime);
+    drawCheckpoint(gameTime);
+    drawEmbers(gamePaused ? 0 : deltaSeconds);
     drawAtmosphere();
     drawAcousticWaves();
     drawPlayer();
     drawControls();
-    drawHazardWarning(timestamp);
+    drawHazardWarning(gameTime);
 
     requestAnimationFrame(render);
   }

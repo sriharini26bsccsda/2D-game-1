@@ -16,6 +16,15 @@
         aria-label="A dark underground foundry with glowing furnaces and molten channels"
         role="img"
       >Your browser does not support HTML5 Canvas.</canvas>
+      <div id="pause-overlay" class="pause-overlay" hidden>
+        <section class="pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+          <p class="pause-kicker">FOUNDRY SYSTEMS ON HOLD</p>
+          <h2 id="pause-title">Game paused</h2>
+          <p>Resume when you are ready to return to the hall.</p>
+          <button id="resume-game" type="button">RESUME</button>
+          <span>Press P or Escape to resume</span>
+        </section>
+      </div>
       <div class="touch-controls" aria-label="Touch controls">
         <div class="touch-movement">
           <button type="button" data-control="left" aria-label="Move left">←</button>
@@ -29,11 +38,13 @@
       </div>
       <div class="scene-caption" aria-hidden="true">
         <span class="caption-dot"></span>
+        <span class="level-marker">LEVEL 01</span>
         <span>THE EMBERWORKS</span>
         <span class="caption-divider">/</span>
         <span>LOWER SMELTING HALL</span>
       </div>
       <div class="audio-controls" role="group" aria-label="Bell audio settings">
+        <button id="game-pause" type="button" aria-pressed="false">PAUSE (P)</button>
         <button id="bell-mute" type="button" aria-pressed="false">MUTE (M)</button>
         <label for="bell-volume">VOL</label>
         <input id="bell-volume" type="range" min="0" max="1" step="0.01" value="0.45" aria-label="Bell volume">
@@ -76,6 +87,10 @@
           <span id="puzzle-message">Ring the bells in order</span>
         </p>
         <p class="puzzle-score"><span>SCORE</span><strong id="score-value">0</strong></p>
+        <p class="puzzle-gate-status">
+          <span>ACOUSTIC GATE</span>
+          <strong id="gate-status" data-state="locked">LOCKED</strong>
+        </p>
       </section>
       <div id="checkpoint-feedback" class="checkpoint-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></div>
     </main>
