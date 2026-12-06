@@ -1,0 +1,430 @@
+"use strict";
+
+(() => {
+  const canvas = document.getElementById("foundry");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const WIDTH = 1280;
+  const HEIGHT = 720;
+  const embers = Array.from({ length: 34 }, (_, index) => ({
+    x: (index * 197 + 83) % WIDTH,
+    y: (index * 113 + 90) % 575,
+    speed: 8 + (index % 5) * 4,
+    size: 1 + (index % 3) * 0.45,
+    phase: index * 1.71
+  }));
+
+  function rect(x, y, width, height, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, width, height);
+  }
+
+  function path(points, color) {
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i += 1) {
+      ctx.lineTo(points[i][0], points[i][1]);
+    }
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function strokeLine(points, color, width) {
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i += 1) {
+      ctx.lineTo(points[i][0], points[i][1]);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+
+  function roundedRect(x, y, width, height, radius, color) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, height, radius);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function drawBackground(time) {
+    const wall = ctx.createLinearGradient(0, 0, 0, 590);
+    wall.addColorStop(0, "#111416");
+    wall.addColorStop(0.52, "#20201d");
+    wall.addColorStop(1, "#30251d");
+    rect(0, 0, WIDTH, HEIGHT, wall);
+
+    const haze = ctx.createRadialGradient(655, 420, 20, 650, 400, 520);
+    haze.addColorStop(0, "rgba(201, 82, 27, 0.2)");
+    haze.addColorStop(1, "rgba(201, 82, 27, 0)");
+    rect(0, 0, WIDTH, 610, haze);
+
+    path([[0, 0], [1280, 0], [1184, 102], [88, 102]], "#171a1a");
+    rect(0, 96, WIDTH, 12, "#282a28");
+    rect(0, 108, WIDTH, 5, "#080a0b");
+    path([[0, 112], [1280, 112], [1280, 132], [0, 132]], "#252522");
+
+    for (let row = 0; row < 7; row += 1) {
+      const y = 145 + row * 49;
+      rect(0, y, WIDTH, 1, "rgba(7, 9, 10, 0.43)");
+      const offset = row % 2 === 0 ? 22 : 74;
+      for (let x = offset; x < WIDTH; x += 116) {
+        rect(x, y - 42, 1, 42, "rgba(7, 9, 10, 0.35)");
+      }
+    }
+
+    for (let i = 0; i < 10; i += 1) {
+      const x = 70 + i * 133;
+      path([[x, 0], [x + 25, 0], [x + 9, 103], [x - 3, 103]], "#202322");
+      rect(x - 6, 97, 40, 8, "#343430");
+    }
+
+    for (let i = 0; i < 6; i += 1) {
+      const x = 110 + i * 212;
+      rect(x, 130, 4, 289, "#111415");
+      rect(x - 4, 128, 12, 8, "#4a4236");
+      rect(x - 2, 410, 8, 6, "#514736");
+    }
+
+    for (const x of [198, 1085]) {
+      roundedRect(x, 150, 68, 210, 4, "#111516");
+      rect(x + 7, 158, 54, 194, "#0b1011");
+      for (let slat = 0; slat < 8; slat += 1) {
+        rect(x + 8, 170 + slat * 23, 52, 2, "#28302e");
+      }
+      rect(x - 5, 151, 78, 8, "#3b3931");
+    }
+
+    for (const x of [142, 1138]) {
+      const glow = ctx.createRadialGradient(x, 195, 1, x, 195, 50);
+      glow.addColorStop(0, "rgba(255, 171, 82, 0.3)");
+      glow.addColorStop(1, "rgba(255, 171, 82, 0)");
+      rect(x - 50, 145, 100, 100, glow);
+      rect(x - 3, 167, 6, 24, "#d79753");
+      rect(x - 8, 163, 16, 5, "#6f5640");
+    }
+
+    drawSmokeVent(time);
+  }
+
+  function drawSmokeVent(time) {
+    ctx.save();
+    ctx.globalAlpha = 0.14;
+    for (let i = 0; i < 5; i += 1) {
+      const offset = (time * 0.012 + i * 29) % 150;
+      const x = 412 + Math.sin(time * 0.0004 + i) * 8;
+      const gradient = ctx.createRadialGradient(x, 160 - offset, 2, x, 160 - offset, 26 + i * 2);
+      gradient.addColorStop(0, "#9a8980");
+      gradient.addColorStop(1, "rgba(108, 104, 98, 0)");
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(x, 160 - offset, 26 + i * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawFurnace(x, y, width, height, variant, time) {
+    const mouthHeight = height * 0.39;
+    const mouthY = y + height - mouthHeight - 22;
+    const colors = variant === 0
+      ? ["#34332e", "#4b463d", "#191a19"]
+      : ["#3c3932", "#50483b", "#1a1b19"];
+
+    path([[x + 12, y], [x + width - 12, y], [x + width, y + 32], [x + width, y + height], [x, y + height], [x, y + 32]], colors[0]);
+    rect(x + 10, y + 8, width - 20, 15, colors[1]);
+    rect(x + 7, y + 25, width - 14, 8, "#201f1b");
+    rect(x - 8, y + height - 23, width + 16, 23, "#39362f");
+    rect(x - 8, y + height - 26, width + 16, 5, "#625541");
+
+    for (let i = 0; i < 4; i += 1) {
+      rect(x + 16 + i * ((width - 38) / 4), y + 39, 3, height - 84, "rgba(17, 18, 17, 0.5)");
+    }
+
+    roundedRect(x + 15, mouthY - 7, width - 30, mouthHeight + 15, 5, "#161817");
+    roundedRect(x + 21, mouthY, width - 42, mouthHeight, 3, "#080b0b");
+    const furnaceGlow = ctx.createRadialGradient(
+      x + width * 0.5, mouthY + mouthHeight * 0.7, 3,
+      x + width * 0.5, mouthY + mouthHeight * 0.7, width * 0.5
+    );
+    furnaceGlow.addColorStop(0, `rgba(255, 185, 71, ${0.76 + Math.sin(time / 310 + x) * 0.07})`);
+    furnaceGlow.addColorStop(0.32, "rgba(243, 93, 26, 0.72)");
+    furnaceGlow.addColorStop(1, "rgba(105, 33, 15, 0)");
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x + 23, mouthY + 2, width - 46, mouthHeight - 4, 2);
+    ctx.clip();
+    rect(x + 20, mouthY, width - 40, mouthHeight, furnaceGlow);
+    path([
+      [x + 29, mouthY + mouthHeight * 0.72],
+      [x + width * 0.32, mouthY + mouthHeight * 0.53],
+      [x + width * 0.52, mouthY + mouthHeight * 0.69],
+      [x + width * 0.78, mouthY + mouthHeight * 0.46],
+      [x + width - 24, mouthY + mouthHeight * 0.73],
+      [x + width - 24, mouthY + mouthHeight],
+      [x + 29, mouthY + mouthHeight]
+    ], "#ffb447");
+    for (let i = 0; i < 3; i += 1) {
+      const flameX = x + width * (0.25 + i * 0.25);
+      const flicker = Math.sin(time / 115 + i * 2 + x) * 8;
+      path([
+        [flameX - 18, mouthY + mouthHeight * 0.78],
+        [flameX + flicker, mouthY + mouthHeight * 0.25],
+        [flameX + 18, mouthY + mouthHeight * 0.78]
+      ], i % 2 === 0 ? "rgba(255, 224, 122, 0.75)" : "rgba(255, 145, 49, 0.78)");
+    }
+    ctx.restore();
+
+    rect(x + 8, y + 43, 7, height - 77, "#676050");
+    rect(x + width - 15, y + 43, 7, height - 77, "#676050");
+    for (const bx of [x + 22, x + width - 22]) {
+      for (const by of [y + 22, y + height - 32]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.4, 0, Math.PI * 2);
+        ctx.fillStyle = "#b29b6b";
+        ctx.fill();
+      }
+    }
+    rect(x + width * 0.5 - 24, y + 39, 48, 4, "#b39864");
+    rect(x + width * 0.5 - 17, y + 47, 34, 3, "#272722");
+  }
+
+  function drawFurnaces(time) {
+    for (const furnace of [
+      { x: 54, y: 242, w: 230, h: 259 },
+      { x: 328, y: 211, w: 270, h: 290 },
+      { x: 681, y: 231, w: 245, h: 270 },
+      { x: 969, y: 255, w: 245, h: 246 }
+    ]) {
+      const glow = ctx.createRadialGradient(
+        furnace.x + furnace.w / 2, furnace.y + furnace.h * 0.78, 4,
+        furnace.x + furnace.w / 2, furnace.y + furnace.h * 0.78, furnace.w * 0.75
+      );
+      glow.addColorStop(0, "rgba(255, 101, 28, 0.16)");
+      glow.addColorStop(1, "rgba(255, 101, 28, 0)");
+      rect(furnace.x - 100, furnace.y - 60, furnace.w + 200, furnace.h + 120, glow);
+    }
+
+    drawFurnace(54, 242, 230, 259, 0, time);
+    drawFurnace(328, 211, 270, 290, 1, time);
+    drawFurnace(681, 231, 245, 270, 0, time);
+    drawFurnace(969, 255, 245, 246, 1, time);
+  }
+
+  function drawPipesAndGauges(time) {
+    const pipe = "#4a4b45";
+    const pipeEdge = "#777363";
+    rect(286, 187, 7, 287, pipe);
+    rect(284, 187, 11, 5, pipeEdge);
+    rect(587, 163, 8, 315, pipe);
+    rect(585, 163, 12, 5, pipeEdge);
+    rect(923, 183, 8, 294, pipe);
+    rect(921, 183, 12, 5, pipeEdge);
+    rect(286, 180, 307, 7, pipe);
+    rect(587, 157, 344, 7, pipe);
+    rect(286, 178, 307, 2, pipeEdge);
+    rect(587, 155, 344, 2, pipeEdge);
+
+    for (const x of [348, 482, 739, 836, 1052]) {
+      rect(x, 176, 5, 44, "#525149");
+      rect(x - 3, 213, 11, 5, "#887d62");
+    }
+
+    for (const [x, y] of [[306, 226], [618, 195], [951, 224]]) {
+      ctx.beginPath();
+      ctx.arc(x, y, 14, 0, Math.PI * 2);
+      ctx.fillStyle = "#151918";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#8b8068";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, 9, Math.PI, Math.PI * 2);
+      ctx.strokeStyle = "#d69a58";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      strokeLine([[x, y], [x + 5, y - 5]], "#f0d18a", 1.5);
+      ctx.beginPath();
+      ctx.arc(x, y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#d7c89e";
+      ctx.fill();
+    }
+
+    const warning = 0.5 + Math.sin(time / 420) * 0.5;
+    for (const x of [311, 593, 927, 1214]) {
+      ctx.beginPath();
+      ctx.arc(x, 196, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 80, 31, ${0.35 + warning * 0.65})`;
+      ctx.fill();
+    }
+  }
+
+  function drawPlatforms() {
+    path([[0, 489], [1280, 489], [1280, 516], [0, 516]], "#353631");
+    rect(0, 488, WIDTH, 5, "#82765f");
+    rect(0, 514, WIDTH, 7, "#141717");
+    for (let x = 18; x < WIDTH; x += 38) {
+      path([[x, 493], [x + 19, 493], [x + 15, 501], [x - 4, 501]], "#4d4b43");
+    }
+    for (const x of [22, 295, 626, 947, 1253]) {
+      path([[x, 516], [x + 22, 516], [x + 9, 650], [x - 8, 650]], "#272a28");
+      rect(x - 10, 514, 36, 7, "#5b5548");
+    }
+
+    path([[0, 557], [1280, 557], [1280, 720], [0, 720]], "#202322");
+    path([[0, 551], [1280, 551], [1280, 567], [0, 567]], "#656052");
+    rect(0, 566, WIDTH, 8, "#121616");
+    for (let x = -18; x < WIDTH + 40; x += 34) {
+      strokeLine([[x, 578], [x + 42, 720]], "rgba(107, 105, 92, 0.22)", 2);
+    }
+    for (let y = 594; y < 720; y += 31) {
+      rect(0, y, WIDTH, 1, "rgba(10, 13, 13, 0.48)");
+    }
+
+    path([[0, 655], [1280, 655], [1280, 684], [0, 684]], "#343631");
+    rect(0, 653, WIDTH, 4, "#77715e");
+    for (let x = 10; x < WIDTH; x += 145) {
+      rect(x, 660, 1, 20, "#171a19");
+      ctx.beginPath();
+      ctx.arc(x + 13, 669, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#a08e68";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + 118, 669, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawSlagChannel(time) {
+    const channelY = 588;
+    const channelH = 56;
+    rect(0, channelY - 9, WIDTH, 8, "#514b3d");
+    rect(0, channelY - 2, WIDTH, channelH + 10, "#0d1110");
+    rect(0, channelY, WIDTH, 4, "#92805a");
+
+    const molten = ctx.createLinearGradient(0, channelY + 2, 0, channelY + channelH);
+    molten.addColorStop(0, "#ffd26b");
+    molten.addColorStop(0.14, "#ff8c35");
+    molten.addColorStop(0.54, "#df4b1f");
+    molten.addColorStop(1, "#622414");
+    rect(0, channelY + 4, WIDTH, channelH - 2, molten);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, channelY + 4, WIDTH, channelH - 2);
+    ctx.clip();
+    for (let i = 0; i < 24; i += 1) {
+      const x = ((i * 181 + time * (0.025 + (i % 3) * 0.008)) % (WIDTH + 120)) - 60;
+      const y = channelY + 15 + Math.sin(time / 210 + i * 1.8) * 11;
+      const length = 22 + (i % 5) * 13;
+      ctx.beginPath();
+      ctx.ellipse(x, y, length, 2 + (i % 2), 0, 0, Math.PI * 2);
+      ctx.fillStyle = i % 3 === 0 ? "rgba(255, 226, 138, 0.66)" : "rgba(255, 158, 60, 0.55)";
+      ctx.fill();
+    }
+    ctx.restore();
+
+    for (let x = 0; x < WIDTH; x += 108) {
+      rect(x, channelY - 12, 5, channelH + 27, "#55564f");
+      rect(x - 3, channelY - 13, 11, 5, "#958668");
+      rect(x - 3, channelY + channelH + 12, 11, 5, "#958668");
+    }
+    rect(0, channelY - 5, WIDTH, 3, "#b4a17a");
+    rect(0, channelY + channelH + 7, WIDTH, 5, "#4f4b40");
+
+    const spill = ctx.createLinearGradient(0, 559, 0, 593);
+    spill.addColorStop(0, "rgba(255, 91, 28, 0)");
+    spill.addColorStop(1, "rgba(255, 91, 28, 0.16)");
+    rect(0, 559, WIDTH, 34, spill);
+  }
+
+  function drawForegroundMachinery() {
+    rect(0, 379, 17, 178, "#282b29");
+    rect(0, 374, 151, 12, "#4e4d45");
+    rect(20, 384, 8, 73, "#74705d");
+    rect(20, 451, 84, 7, "#47473f");
+    strokeLine([[70, 386], [116, 432]], "#78715e", 6);
+    strokeLine([[111, 429], [157, 451]], "#5a574c", 5);
+    path([[97, 448], [160, 448], [152, 485], [110, 485]], "#353733");
+    path([[104, 454], [154, 454], [148, 477], [113, 477]], "#b84d20");
+    rect(108, 449, 43, 4, "#d6a858");
+    ctx.beginPath();
+    ctx.arc(106, 484, 5, 0, Math.PI * 2);
+    ctx.arc(153, 484, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#171a19";
+    ctx.fill();
+
+    rect(1170, 119, 68, 10, "#4e4c44");
+    rect(1181, 128, 5, 85, "#5b584e");
+    rect(1202, 128, 5, 85, "#5b584e");
+    rect(1172, 207, 42, 8, "#7a705b");
+    for (let i = 0; i < 7; i += 1) {
+      ctx.beginPath();
+      ctx.ellipse(1201, 225 + i * 8, 3, 5, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = "#89816c";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    path([[1192, 280], [1210, 280], [1205, 294], [1197, 294]], "#82765d");
+
+    rect(0, 704, WIDTH, 16, "#171a19");
+    rect(0, 704, WIDTH, 3, "#565448");
+    for (let x = 28; x < WIDTH; x += 88) {
+      ctx.beginPath();
+      ctx.arc(x, 713, 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#94876a";
+      ctx.fill();
+    }
+  }
+
+  function drawEmbers(deltaSeconds) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const ember of embers) {
+      ember.y -= ember.speed * deltaSeconds;
+      ember.x += Math.sin(ember.phase + ember.y * 0.018) * deltaSeconds * 7;
+      if (ember.y < 172) {
+        ember.y = 565 + (ember.phase % 35);
+        ember.x = (ember.x + WIDTH + 37) % WIDTH;
+      }
+      const alpha = 0.25 + (Math.sin(ember.phase + ember.y * 0.05) + 1) * 0.25;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(ember.x, ember.y, ember.size, 0, Math.PI * 2);
+      ctx.fillStyle = "#ff9b43";
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawAtmosphere() {
+    const vignette = ctx.createRadialGradient(640, 380, 260, 640, 360, 790);
+    vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vignette.addColorStop(1, "rgba(0, 0, 0, 0.62)");
+    rect(0, 0, WIDTH, HEIGHT, vignette);
+
+    const topShade = ctx.createLinearGradient(0, 0, 0, 175);
+    topShade.addColorStop(0, "rgba(0, 0, 0, 0.4)");
+    topShade.addColorStop(1, "rgba(0, 0, 0, 0)");
+    rect(0, 0, WIDTH, 175, topShade);
+  }
+
+  let lastTime = 0;
+  function render(timestamp) {
+    const deltaSeconds = lastTime === 0 ? 0 : Math.min((timestamp - lastTime) / 1000, 0.05);
+    lastTime = timestamp;
+
+    drawBackground(timestamp);
+    drawPipesAndGauges(timestamp);
+    drawFurnaces(timestamp);
+    drawPlatforms();
+    drawSlagChannel(timestamp);
+    drawForegroundMachinery();
+    drawEmbers(deltaSeconds);
+    drawAtmosphere();
+
+    requestAnimationFrame(render);
+  }
+
+  requestAnimationFrame(render);
+})();
