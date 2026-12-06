@@ -59,6 +59,7 @@
     height: ACOUSTIC_GATE.height
   };
   const SOLID_COLLIDERS = [...PLATFORMS, ACOUSTIC_GATE_COLLIDER];
+  const acousticWaves = [];
   const embers = Array.from({ length: 34 }, (_, index) => ({
     x: (index * 197 + 83) % WIDTH,
     y: (index * 113 + 90) % 575,
@@ -576,6 +577,31 @@
     }
   }
 
+  function emitAcousticWave(bell, type) {
+    const startX = bell.x + 29;
+    const distance = ACOUSTIC_GATE.x - startX;
+    const speed = type === "correct" ? 720 : 520;
+    acousticWaves.push({
+      startX,
+      endX: ACOUSTIC_GATE.x,
+      y: bell.y + 20,
+      elapsed: 0,
+      duration: Math.max(0.12, distance / speed),
+      linger: 0.16,
+      type
+    });
+  }
+
+  function updateAcousticWaves(deltaSeconds) {
+    for (let index = acousticWaves.length - 1; index >= 0; index -= 1) {
+      const wave = acousticWaves[index];
+      wave.elapsed += deltaSeconds;
+      if (wave.elapsed >= wave.duration + wave.linger) {
+        acousticWaves.splice(index, 1);
+      }
+    }
+  }
+
   function playPuzzleErrorTone() {
     playBellNotes([196], 0.035, 0.008, 0.3);
   }
@@ -614,7 +640,12 @@
       playBellTone(bell.frequency);
     }
     if (puzzleResult === "incorrect") {
+      emitAcousticWave(bell, "incorrect");
       playPuzzleErrorTone();
+    } else if (puzzleResult === "completed") {
+      for (const sourceBell of bells) {
+        emitAcousticWave(sourceBell, "correct");
+      }
     }
     return true;
   }
@@ -815,6 +846,46 @@
         ctx.restore();
       }
     }
+  }
+
+  function drawAcousticWaves() {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const wave of acousticWaves) {
+      const progress = Math.min(1, wave.elapsed / wave.duration);
+      const fade = wave.elapsed > wave.duration
+        ? 1 - (wave.elapsed - wave.duration) / wave.linger
+        : 1;
+      const alpha = Math.max(0, fade * (1 - progress * 0.3));
+      const headX = wave.startX + (wave.endX - wave.startX) * progress;
+      const radius = 5 + progress * 17;
+      const correct = wave.type === "correct";
+      const color = correct ? "#ffd78a" : "#ff705a";
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = correct ? 14 : 6;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = correct ? 2.5 : 2;
+      ctx.setLineDash(correct ? [] : [7, 5]);
+      ctx.beginPath();
+      ctx.moveTo(wave.startX, wave.y);
+      ctx.lineTo(headX, wave.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.beginPath();
+      ctx.ellipse(headX, wave.y, radius, Math.max(3, radius * 0.45), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (correct) {
+        ctx.beginPath();
+        ctx.ellipse(headX, wave.y, radius + 7, Math.max(4, radius * 0.62), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   function drawPlatforms() {
@@ -1400,6 +1471,7 @@
     updateBells(deltaSeconds);
     updatePuzzle(deltaSeconds);
     updateAcousticGate(deltaSeconds);
+    updateAcousticWaves(deltaSeconds);
 
     drawBackground(timestamp);
     drawPipesAndGauges(timestamp);
@@ -1412,6 +1484,7 @@
     drawAcousticGate(timestamp);
     drawEmbers(deltaSeconds);
     drawAtmosphere();
+    drawAcousticWaves();
     drawPlayer();
     drawControls();
     drawHazardWarning(timestamp);
