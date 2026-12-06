@@ -160,7 +160,7 @@
         ) {
           throw new Error("Stored level results have an invalid format.");
         }
-        for (const level of [1, 2]) {
+        for (const level of [1, 2, 3]) {
           const stats = progress.levelStats[level];
           if (stats === undefined) {
             continue;
@@ -192,13 +192,16 @@
         }
       }
       const completedLevels = progress.completedLevels.filter(
-        (level) => Number.isInteger(level) && level >= 1 && level <= 2
+        (level) => Number.isInteger(level) && level >= 1 && level <= 3
       );
+      const unlockedByCompletion = completedLevels.includes(2)
+        ? 3
+        : completedLevels.includes(1) ? 2 : 1;
       return {
         completedLevels,
         highestUnlockedLevel: Math.max(
           1,
-          Math.min(2, Math.max(progress.highestUnlockedLevel, completedLevels.includes(1) ? 2 : 1))
+          Math.min(3, Math.max(progress.highestUnlockedLevel, unlockedByCompletion))
         ),
         score: progress.score || 0,
         levelStats
@@ -278,6 +281,20 @@
     })),
     { x: 38, y: 489, width: 260, height: 10, oneWay: true },
     ...UPPER_LANE_PLATFORMS
+  ];
+  const UPPER_FOUNDRY_PLATFORMS = [...PLATFORMS];
+  const UPPER_FOUNDRY_HAZARDS = [SLAG_HAZARD];
+  const UPPER_FOUNDRY_WARNING_ZONES = HAZARD_WARNING_ZONES;
+  const UPPER_FOUNDRY_BELL_LAYOUT = [
+    { x: 256, y: 270, mountY: 130, zoneY: 185, zoneHeight: 220 },
+    { x: 640, y: 270, mountY: 130, zoneY: 185, zoneHeight: 220 },
+    { x: 1024, y: 270, mountY: 130, zoneY: 185, zoneHeight: 220 }
+  ];
+  const UPPER_FOUNDRY_VENT_LAYOUT = [
+    { x: 169, y: 242 },
+    { x: 463, y: 211 },
+    { x: 804, y: 231 },
+    { x: 1092, y: 255 }
   ];
   const LEVEL_TWO_PLATFORMS = [
     { x: 0, y: PLAYER_GROUND_Y, width: 360, height: HEIGHT - PLAYER_GROUND_Y },
@@ -612,6 +629,7 @@
     { lower: ["A", "B", "A"], upper: ["C", "D", "C"] }
   ];
   const LEVEL_TWO_BELL_SEQUENCE = LEVEL_TWO_BELL_SEQUENCES[0].lower;
+  const UPPER_FOUNDRY_BELL_SEQUENCE = ["C", "A", "B"];
   const levelTwoPuzzles = LEVEL_TWO_BELL_SEQUENCES.flatMap((sequences, gateIndex) =>
     ["lower", "upper"].map((lane) => ({
       id: `${gateIndex + 1}-${lane}`,
@@ -650,6 +668,10 @@
     : 0;
   let gamePaused = false;
   let gameOver = false;
+  let menuOpen = false;
+  let finalActivationInProgress = false;
+  let finalActivationElapsed = 0;
+  const FINAL_ACTIVATION_DURATION_SECONDS = 3.5;
   let gameTime = 0;
   const scoredSequencePositions = new Set();
   const scoredSequenceBonuses = new Set();
@@ -780,6 +802,17 @@
   const gameOverOverlay = document.getElementById("game-over-overlay");
   const gameOverTitle = document.getElementById("game-over-title");
   const retryGameOverButton = document.getElementById("retry-game-over");
+  const gameOverMainMenuButton = document.getElementById("game-over-main-menu");
+  const mainMenuOverlay = document.getElementById("main-menu-overlay");
+  const mainMenuTitle = document.getElementById("main-menu-title");
+  const openMainMenuButton = document.getElementById("open-main-menu");
+  const closeMainMenuButton = document.getElementById("close-main-menu");
+  const victoryMainMenuButton = document.getElementById("victory-main-menu");
+  const menuLevelButtons = [
+    document.getElementById("menu-level-1"),
+    document.getElementById("menu-level-2"),
+    document.getElementById("menu-level-3")
+  ];
   const levelResultKicker = document.getElementById("level-result-kicker");
   const levelResultTitle = document.getElementById("level-result-title");
   const levelResultCopy = document.getElementById("level-result-copy");
@@ -875,6 +908,23 @@
   window.addEventListener("keydown", (event) => {
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (target && target.closest("input, select, textarea, [contenteditable='true']")) {
+      return;
+    }
+
+    if (menuOpen) {
+      if (event.code === "Escape" && !event.repeat) {
+        event.preventDefault();
+        closeMainMenu();
+      } else if (event.code === "Tab") {
+        event.preventDefault();
+        const menuControls = [...menuLevelButtons, closeMainMenuButton]
+          .filter((button) => !button.disabled);
+        const focusedIndex = menuControls.indexOf(document.activeElement);
+        const nextIndex = event.shiftKey
+          ? (focusedIndex <= 0 ? menuControls.length - 1 : focusedIndex - 1)
+          : (focusedIndex >= menuControls.length - 1 ? 0 : focusedIndex + 1);
+        menuControls[nextIndex].focus();
+      }
       return;
     }
 
@@ -991,6 +1041,13 @@
   retryGameOverButton.addEventListener("click", restartCurrentLevel);
   continueLevelButton.addEventListener("click", continueToNextLevel);
   replayLevelButton.addEventListener("click", replayCurrentLevel);
+  openMainMenuButton.addEventListener("click", openMainMenu);
+  closeMainMenuButton.addEventListener("click", closeMainMenu);
+  victoryMainMenuButton.addEventListener("click", openMainMenu);
+  gameOverMainMenuButton.addEventListener("click", openMainMenu);
+  menuLevelButtons.forEach((button, index) => {
+    button.addEventListener("click", () => startLevelFromMenu(index + 1));
+  });
   volumeSlider.addEventListener("input", () => {
     bellVolume = Number(volumeSlider.value);
     updateBellAudioOutput();
@@ -1407,6 +1464,55 @@
     }
   }
 
+  function updateMainMenuLevelButtons() {
+    menuLevelButtons.forEach((button, index) => {
+      const unlocked = index + 1 <= highestUnlockedLevel;
+      button.disabled = !unlocked;
+      if (index === 0) {
+        button.textContent = `LEVEL 1 · SPLIT-LANE FOUNDRY${unlocked ? "" : " · LOCKED"}`;
+      } else if (index === 1) {
+        button.textContent = `LEVEL 2 · UPPER FOUNDRY${unlocked ? "" : " · LOCKED"}`;
+      } else {
+        button.textContent = `LEVEL 3 · FINAL CHAMBER${unlocked ? "" : " · LOCKED"}`;
+      }
+    });
+  }
+
+  function openMainMenu() {
+    if (!gamePaused) {
+      setGamePaused(true);
+    }
+    pauseOverlay.hidden = true;
+    pressedKeys.clear();
+    menuOpen = true;
+    updateMainMenuLevelButtons();
+    mainMenuOverlay.hidden = false;
+    mainMenuTitle.focus();
+  }
+
+  function closeMainMenu() {
+    menuOpen = false;
+    mainMenuOverlay.hidden = true;
+    if (gamePaused) {
+      setGamePaused(false);
+    } else {
+      openMainMenuButton.focus();
+    }
+  }
+
+  function startLevelFromMenu(level) {
+    if (level > highestUnlockedLevel) {
+      return;
+    }
+    if (level === 1) {
+      enterLevelOne();
+    } else if (level === 2) {
+      enterLevelTwo();
+    } else {
+      enterLevelThree();
+    }
+  }
+
   function stopBellVoice(voice, time) {
     if (voice.stopping) {
       return;
@@ -1511,7 +1617,7 @@
   }
 
   function updateAcousticGate(deltaSeconds) {
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       for (let index = 0; index < LEVEL_TWO_GATES.length; index += 1) {
         updateLevelTwoGateAnimation(
           LEVEL_TWO_GATES[index],
@@ -1697,7 +1803,7 @@
       };
     }));
     bell.state = "ringing";
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       const results = recordLevelTwoBellInput(bell);
       const completedPuzzles = results.filter((result) => result.status === "completed");
       if (completedPuzzles.length === 0) {
@@ -1744,11 +1850,11 @@
   }
 
   function updatePuzzlePanel(message, state, flashError = false) {
-    const progress = currentLevel === 2 ? levelTwoPuzzles[0].progress : sequenceProgress;
-    const sequenceLength = currentLevel === 2
+    const progress = currentLevel === 3 ? levelTwoPuzzles[0].progress : sequenceProgress;
+    const sequenceLength = currentLevel === 3
       ? levelTwoPuzzles[0].sequence.length
       : CORRECT_BELL_SEQUENCE.length;
-    const countdown = currentLevel === 2
+    const countdown = currentLevel === 3
       ? levelTwoPuzzles[0].gate.countdown
       : puzzleCountdownTimer;
     puzzleCount.textContent = `${progress} / ${sequenceLength}`;
@@ -1766,7 +1872,7 @@
   }
 
   function updateUpperPuzzlePanel(message, state) {
-    const levelTwoPuzzle = currentLevel === 2 ? levelTwoPuzzles[1] : null;
+    const levelTwoPuzzle = currentLevel === 3 ? levelTwoPuzzles[1] : null;
     const progress = levelTwoPuzzle ? levelTwoPuzzle.progress : upperSequenceProgress;
     const sequenceLength = levelTwoPuzzle
       ? levelTwoPuzzle.sequence.length
@@ -1789,7 +1895,7 @@
   }
 
   function updateGateStatus() {
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       for (let index = 0; index < LEVEL_TWO_GATES.length; index += 1) {
         const gate = LEVEL_TWO_GATES[index];
         const output = [gateStatus, upperGateStatus, thirdGateStatus][index];
@@ -1857,20 +1963,33 @@
   }
 
   function showLevelCompletion() {
-    const levelName = currentLevel === 1 ? "Split-Lane Foundry" : "Final Foundry Chamber";
+    const levelName = currentLevel === 1
+      ? "Split-Lane Foundry"
+      : currentLevel === 2 ? "Upper Foundry" : "Final Foundry Chamber";
     const stats = levelStats[currentLevel] || {
       score: currentScore,
       accuracy: getPuzzleAccuracy(),
       completionSeconds: levelElapsedSeconds
     };
-    levelResultKicker.textContent = `LEVEL 0${currentLevel} COMPLETE`;
-    levelResultTitle.textContent = `${levelName} Cleared`;
+    levelResultKicker.textContent = currentLevel === 3
+      ? "FINAL FOUNDRY ACTIVATED"
+      : `LEVEL 0${currentLevel} COMPLETE`;
+    levelResultTitle.textContent = currentLevel === 3
+      ? "The Emberworks Are Reignited"
+      : `${levelName} Cleared`;
     levelResultScore.textContent = stats.score.toLocaleString();
     levelResultAccuracy.textContent = `${stats.accuracy}%`;
     levelResultTime.textContent = formatCompletionTime(stats.completionSeconds);
-    if (currentLevel === 2) {
-      levelResultCopy.textContent = "All three gates are open and the Final Foundry Chamber is clear. You can replay this level anytime.";
-      continueLevelButton.textContent = "NO NEXT LEVEL";
+    if (currentLevel === 3) {
+      levelResultCopy.textContent = "All three harmonic targets and ordered controls are complete. The foundry core is alive again.";
+      continueLevelButton.textContent = "MAIN MENU";
+    } else if (currentLevel === 2) {
+      levelResultCopy.textContent = completedLevels.has(3)
+        ? "Level 3 is unlocked and complete. Continue to replay the Final Foundry Chamber."
+        : "Level 3 is unlocked. Continue into the Final Foundry Chamber.";
+      continueLevelButton.textContent = completedLevels.has(3)
+        ? "REPLAY LEVEL 3"
+        : "CONTINUE TO LEVEL 3";
     } else if (completedLevels.has(2)) {
       levelResultCopy.textContent = "Level 2 is unlocked and complete. Continue to replay the Upper Foundry.";
       continueLevelButton.textContent = "REPLAY UPPER FOUNDRY";
@@ -1879,7 +1998,8 @@
       continueLevelButton.textContent = "CONTINUE TO LEVEL 2";
     }
     replayLevelButton.textContent = `REPLAY LEVEL 0${currentLevel}`;
-    continueLevelButton.disabled = currentLevel > 1;
+    continueLevelButton.disabled =
+      currentLevel < 3 && highestUnlockedLevel < currentLevel + 1;
     levelCompleteOverlay.hidden = false;
     levelResultTitle.focus();
   }
@@ -1891,11 +2011,14 @@
 
     levelComplete = true;
     completedLevels.add(currentLevel);
-    if (currentLevel === 1) {
-      highestUnlockedLevel = Math.max(highestUnlockedLevel, 2);
-    }
+    highestUnlockedLevel = Math.max(
+      highestUnlockedLevel,
+      Math.min(3, currentLevel + 1)
+    );
     updatePuzzlePanel(
-      currentLevel === 1 ? "Split-Lane Foundry complete" : "Final Foundry Chamber complete",
+      currentLevel === 1
+        ? "Split-Lane Foundry complete"
+        : currentLevel === 2 ? "Upper Foundry complete" : "Final Foundry Chamber complete",
       "solved"
     );
     const saved = persistLevelProgress();
@@ -1917,11 +2040,11 @@
     puzzleAttempts = 0;
     correctBellInputs = 0;
     levelElapsedSeconds = 0;
-    puzzleSequence.textContent = currentLevel === 2
+    puzzleSequence.textContent = currentLevel === 3
       ? `GATE 1 LOWER: ${levelTwoPuzzles[0].sequence.join(" \u2192 ")}`
       : CORRECT_BELL_SEQUENCE.join(" \u2192 ");
     updatePuzzlePanel(
-      currentLevel === 2 ? "Ring the Gate 1 lower-lane bells in order" : "Ring the bells in order",
+      currentLevel === 3 ? "Ring the Gate 1 lower-lane bells in order" : "Ring the bells in order",
       ""
     );
     updateScoreDisplay();
@@ -1972,6 +2095,10 @@
     currentLevel = 1;
     levelComplete = false;
     gameOver = false;
+    menuOpen = false;
+    finalActivationInProgress = false;
+    finalActivationElapsed = 0;
+    mainMenuOverlay.hidden = true;
     gameOverOverlay.hidden = true;
     gamePaused = false;
     pauseOverlay.hidden = true;
@@ -2102,6 +2229,8 @@
     player.nearbyBellId = null;
     player.animationTime = 0;
     player.strikeTimer = 0;
+    player.health = MAX_PLAYER_HEALTH;
+    underwaterDuration = 0;
     pressedKeys.clear();
 
     for (let index = 0; index < gateParticles.length; index += 1) {
@@ -2126,15 +2255,19 @@
     pauseButton.focus();
   }
 
-  function enterLevelTwo() {
-    if (highestUnlockedLevel < 2) {
-      console.error("Level 2 is still locked.");
+  function enterLevelThree() {
+    if (highestUnlockedLevel < 3) {
+      console.error("Level 3 is still locked.");
       return;
     }
 
-    currentLevel = 2;
+    currentLevel = 3;
     levelComplete = false;
     gameOver = false;
+    menuOpen = false;
+    finalActivationInProgress = false;
+    finalActivationElapsed = 0;
+    mainMenuOverlay.hidden = true;
     gameOverOverlay.hidden = true;
     gamePaused = false;
     pauseOverlay.hidden = true;
@@ -2143,8 +2276,8 @@
     levelCompleteOverlay.hidden = true;
     waterStatus.hidden = false;
     environmentStatus.hidden = false;
-    levelMarker.textContent = "LEVEL 02";
-    areaName.textContent = "THREE-GATE FOUNDRY";
+    levelMarker.textContent = "LEVEL 03";
+    areaName.textContent = "FINAL FOUNDRY CHAMBER";
     puzzleTitle.textContent = "THREE-GATE HARMONIC CHAMBER";
     canvas.setAttribute(
       "aria-label",
@@ -2244,6 +2377,8 @@
     player.nearbyBellId = null;
     player.animationTime = 0;
     player.strikeTimer = 0;
+    player.health = MAX_PLAYER_HEALTH;
+    underwaterDuration = 0;
     pressedKeys.clear();
 
     for (let index = 0; index < gateParticles.length; index += 1) {
@@ -2264,15 +2399,174 @@
     pauseButton.focus();
   }
 
+  function enterLevelTwo() {
+    if (highestUnlockedLevel < 2) {
+      console.error("Level 2 is still locked.");
+      return;
+    }
+
+    currentLevel = 2;
+    levelComplete = false;
+    gameOver = false;
+    menuOpen = false;
+    finalActivationInProgress = false;
+    finalActivationElapsed = 0;
+    mainMenuOverlay.hidden = true;
+    gameOverOverlay.hidden = true;
+    gamePaused = false;
+    pauseOverlay.hidden = true;
+    pauseButton.textContent = "PAUSE (P)";
+    pauseButton.setAttribute("aria-pressed", "false");
+    levelCompleteOverlay.hidden = true;
+    waterStatus.hidden = false;
+    environmentStatus.hidden = false;
+    levelMarker.textContent = "LEVEL 02";
+    areaName.textContent = "UPPER FOUNDRY";
+    puzzleTitle.textContent = "UPPER FOUNDRY HARMONIC CHALLENGE";
+    canvas.setAttribute(
+      "aria-label",
+      "The Upper Foundry: an elevated metal catwalk with three tuned bells, one acoustic gate, moving lifts, and rising water"
+    );
+    TUTORIAL_STEPS[0].text = "Walk with A / D or the arrow keys. Jump onto the upper catwalk using the step and moving lifts.";
+    TUTORIAL_STEPS[1].text = "Approach each of the three bells and press E, J, or X to strike it. The tune is C, then A, then B.";
+    TUTORIAL_STEPS[2].text = "A correct note advances the sequence. A wrong note resets it; finish the tune before the chord timer expires.";
+    TUTORIAL_STEPS[2].sequence = "C \u2192 A \u2192 B";
+    TUTORIAL_STEPS[3].text = "Open the acoustic gate and cross the upper catwalk. Rising water disables submerged lower levers.";
+
+    ACOUSTIC_GATE.x = 1164;
+    ACOUSTIC_GATE.y = 256;
+    ACOUSTIC_GATE.width = 108;
+    ACOUSTIC_GATE.height = UPPER_LANE_Y - ACOUSTIC_GATE.y;
+    ACOUSTIC_GATE.state = "locked";
+    ACOUSTIC_GATE.openProgress = 0;
+    ACOUSTIC_GATE.particleTimer = 0;
+    ACOUSTIC_GATE_COLLIDER.x = ACOUSTIC_GATE.x;
+    ACOUSTIC_GATE_COLLIDER.y = ACOUSTIC_GATE.y;
+    ACOUSTIC_GATE_COLLIDER.width = ACOUSTIC_GATE.width;
+    ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height;
+    UPPER_ACOUSTIC_GATE.state = "locked";
+    UPPER_ACOUSTIC_GATE.openProgress = 0;
+    UPPER_ACOUSTIC_GATE_COLLIDER.height = UPPER_ACOUSTIC_GATE.height;
+    setCollisionLayout(
+      [...UPPER_FOUNDRY_PLATFORMS, ...MOVING_METAL_PLATFORMS],
+      UPPER_FOUNDRY_HAZARDS,
+      UPPER_FOUNDRY_WARNING_ZONES,
+      [ACOUSTIC_GATE_COLLIDER]
+    );
+
+    for (let index = 0; index < bells.length; index += 1) {
+      const bell = bells[index];
+      const layout = UPPER_FOUNDRY_BELL_LAYOUT[index];
+      bell.active = Boolean(layout);
+      if (!layout) {
+        bell.state = "idle";
+        bell.ringTimer = 0;
+        bell.cooldownTimer = 0;
+        bell.particles.length = 0;
+        continue;
+      }
+      bell.x = layout.x;
+      bell.y = layout.y;
+      bell.mountY = layout.mountY;
+      bell.zone = {
+        x: bell.x - 72,
+        y: layout.zoneY,
+        width: 144,
+        height: layout.zoneHeight
+      };
+      bell.state = "idle";
+      bell.ringTimer = 0;
+      bell.cooldownTimer = 0;
+      bell.swingElapsed = 0;
+      bell.vibrationTimer = 0;
+      bell.waveTimer = 0;
+      bell.particles.length = 0;
+    }
+
+    resetBellPuzzle(UPPER_FOUNDRY_BELL_SEQUENCE);
+    upperPlayerBellInputs.length = 0;
+    upperSequenceProgress = 0;
+    upperPuzzleCountdownTimer = 0;
+    upperPuzzleSolved = false;
+    upperCompletionRewardGranted = false;
+    upperPuzzleFeedbackTimer = 0;
+    upperPuzzleStatus.hidden = true;
+    thirdPuzzleStatus.hidden = true;
+    fourthPuzzleStatus.hidden = true;
+    fifthPuzzleStatus.hidden = true;
+    sixthPuzzleStatus.hidden = true;
+    thirdGateRow.hidden = true;
+    upperGateStatus.parentElement.hidden = true;
+    gateOneLabel.textContent = "ACOUSTIC GATE";
+    for (const lever of lowerControlLevers) {
+      lever.isOn = false;
+      lever.submerged = false;
+    }
+    updateGateStatus();
+
+    for (let index = 0; index < FURNACE_VENTS.length; index += 1) {
+      FURNACE_VENTS[index].x = UPPER_FOUNDRY_VENT_LAYOUT[index].x;
+      FURNACE_VENTS[index].y = UPPER_FOUNDRY_VENT_LAYOUT[index].y;
+    }
+
+    CHECKPOINT.x = 78;
+    CHECKPOINT.y = PLAYER_GROUND_Y;
+    CHECKPOINT.active = false;
+    checkpointPuzzleSnapshot = capturePuzzleState();
+    checkpointFeedback.hidden = true;
+    checkpointFeedbackTimer = 0;
+    respawnPosition = { x: 78, y: PLAYER_GROUND_Y - PLAYER_HEIGHT };
+    player.x = respawnPosition.x;
+    player.y = respawnPosition.y;
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.state = "idle";
+    player.motionState = "grounded";
+    player.onGround = true;
+    player.jumpRequested = false;
+    player.hazardContactTimer = 0;
+    player.nearbyBellId = null;
+    player.animationTime = 0;
+    player.strikeTimer = 0;
+    player.health = MAX_PLAYER_HEALTH;
+    underwaterDuration = 0;
+    pressedKeys.clear();
+    for (const particle of gateParticles) {
+      particle.active = false;
+    }
+    gateParticleCursor = 0;
+    acousticWaves.length = 0;
+    gameTime = 0;
+    resetMovingMetalPlatforms();
+    resetSlagCrusts();
+    waterSurfaceY = WATER_START_SURFACE_Y;
+    waterWarningTimer = 0;
+    waterWarningText = "LOWER LEVERS ACTIVE";
+    updateWaterSystem(0);
+    tutorialPanel.hidden = true;
+    tutorialOpenButton.hidden = false;
+    levelSaveStatus.textContent = "";
+    pauseButton.focus();
+  }
+
   function continueToNextLevel() {
-    enterLevelTwo();
+    if (currentLevel === 1) {
+      enterLevelTwo();
+    } else if (currentLevel === 2) {
+      enterLevelThree();
+    } else {
+      openMainMenu();
+    }
   }
 
   function replayCurrentLevel() {
     if (currentLevel === 1) {
       enterLevelOne();
-    } else {
+    } else if (currentLevel === 2) {
       enterLevelTwo();
+    } else {
+      enterLevelThree();
     }
   }
 
@@ -2463,7 +2757,7 @@
   }
 
   function recordBellInput(bellId) {
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       return recordLevelTwoBellInput(bells.find((bell) => bell.id === bellId));
     }
     if (currentLevel === 1 && UPPER_BELL_SEQUENCE.includes(bellId)) {
@@ -2572,7 +2866,7 @@
   }
 
   function updatePuzzle(deltaSeconds) {
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       for (const puzzle of levelTwoPuzzles) {
         if (puzzle.feedbackTimer > 0) {
           puzzle.feedbackTimer = Math.max(0, puzzle.feedbackTimer - deltaSeconds);
@@ -2662,13 +2956,18 @@
   }
 
   function updateEnvironmentalStatus() {
-    if (currentLevel !== 1 && currentLevel !== 2) {
+    if (currentLevel !== 1 && currentLevel !== 2 && currentLevel !== 3) {
       environmentStatus.hidden = true;
       return;
     }
 
     environmentStatus.hidden = false;
     if (currentLevel === 2) {
+      environmentStatus.textContent = "UPPER FOUNDRY CATWALK - RING THE THREE BELLS";
+      environmentStatus.dataset.state = "active";
+      return;
+    }
+    if (currentLevel === 3) {
       const coolingCrust = LEVEL_TWO_SLAG_CRUSTS.find((crust) => crust.state === "cooling");
       const blockedCount = LEVEL_TWO_SLAG_CRUSTS.filter((crust) => crust.state === "blocked").length;
       const upcomingCrust = LEVEL_TWO_SLAG_CRUSTS.find((crust) => crust.state === "normal");
@@ -2716,8 +3015,8 @@
   }
 
   function syncSlagCrustColliders() {
-    const crusts = currentLevel === 2 ? LEVEL_TWO_SLAG_CRUSTS : SLAG_CRUSTS;
-    const colliders = currentLevel === 2
+    const crusts = currentLevel === 3 ? LEVEL_TWO_SLAG_CRUSTS : SLAG_CRUSTS;
+    const colliders = currentLevel === 3
       ? LEVEL_TWO_SLAG_CRUST_COLLIDERS
       : SLAG_CRUST_COLLIDERS;
     const allCrustColliders = [...SLAG_CRUST_COLLIDERS, ...LEVEL_TWO_SLAG_CRUST_COLLIDERS];
@@ -2739,12 +3038,12 @@
   }
 
   function updateSlagCrusts() {
-    if (currentLevel !== 1 && currentLevel !== 2) {
+    if (currentLevel !== 1 && currentLevel !== 3) {
       return;
     }
 
-    const crusts = currentLevel === 2 ? LEVEL_TWO_SLAG_CRUSTS : SLAG_CRUSTS;
-    const colliders = currentLevel === 2
+    const crusts = currentLevel === 3 ? LEVEL_TWO_SLAG_CRUSTS : SLAG_CRUSTS;
+    const colliders = currentLevel === 3
       ? LEVEL_TWO_SLAG_CRUST_COLLIDERS
       : SLAG_CRUST_COLLIDERS;
     let stateChanged = false;
@@ -2798,11 +3097,11 @@
   }
 
   function updateMovingMetalPlatforms(deltaSeconds) {
-    if (currentLevel !== 1 && currentLevel !== 2) {
+    if (currentLevel !== 1 && currentLevel !== 2 && currentLevel !== 3) {
       return;
     }
 
-    const platforms = currentLevel === 2
+    const platforms = currentLevel === 3
       ? LEVEL_TWO_MOVING_METAL_PLATFORMS
       : MOVING_METAL_PLATFORMS;
     for (const platform of platforms) {
@@ -2852,12 +3151,12 @@
   }
 
   function getLowerLeverInRange() {
-    if (currentLevel !== 1 && currentLevel !== 2) {
+    if (currentLevel !== 1 && currentLevel !== 2 && currentLevel !== 3) {
       return null;
     }
 
     const playerBounds = getPlayerBounds();
-    const activeLevers = currentLevel === 1 ? lowerControlLevers : levelTwoControlLevers;
+    const activeLevers = currentLevel === 3 ? levelTwoControlLevers : lowerControlLevers;
     return activeLevers.find((lever) => rectanglesOverlap(playerBounds, lever.zone)) || null;
   }
 
@@ -2866,7 +3165,7 @@
   }
 
   function updateLeverOrderStatus(message) {
-    if (currentLevel !== 2) {
+    if (currentLevel !== 3) {
       leverOrderStatus.hidden = true;
       return;
     }
@@ -2886,7 +3185,7 @@
   }
 
   function updateWaterSystem(deltaSeconds) {
-    if (currentLevel !== 1 && currentLevel !== 2) {
+    if (currentLevel !== 1 && currentLevel !== 2 && currentLevel !== 3) {
       return;
     }
 
@@ -2895,7 +3194,7 @@
       WATER_START_SURFACE_Y -
         Math.floor(gameTime / WATER_RISE_INTERVAL_MS) * WATER_RISE_STEP
     );
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       RISING_WATER_COLLIDER.y = waterSurfaceY;
       RISING_WATER_COLLIDER.height = HEIGHT - waterSurfaceY;
     } else {
@@ -2904,14 +3203,14 @@
     }
     waterWarningTimer = Math.max(0, waterWarningTimer - deltaSeconds);
 
-    const activeLevers = currentLevel === 1 ? lowerControlLevers : levelTwoControlLevers;
+    const activeLevers = currentLevel === 3 ? levelTwoControlLevers : lowerControlLevers;
     for (const lever of activeLevers) {
       const submerged = waterSurfaceY <= lever.submergeY;
       if (submerged && !lever.submerged) {
-        if (currentLevel === 1) {
+        if (currentLevel !== 3) {
           lever.isOn = false;
         }
-        waterWarningText = currentLevel === 2
+        waterWarningText = currentLevel === 3
           ? `${getLeverDisplayName(lever)} SUBMERGED - CONTROL DISABLED`
           : `LOWER LEVER ${lever.id} SUBMERGED - CONTROL DISABLED`;
         waterWarningTimer = 4;
@@ -2928,13 +3227,13 @@
     } else if (waterWarningTimer <= 0) {
       waterWarningText = millisecondsUntilRise <= 3000
         ? "WARNING: WATER RISING SOON"
-        : currentLevel === 2
+        : currentLevel === 3
           ? "LOWER CONTROLS WILL SUBMERGE - REACH THE NEXT ORDERED LEVER"
           : "LOWER LEVERS ACTIVE";
     }
 
-    waterStatusTitle.textContent = currentLevel === 2 ? "CHAMBER WATER" : "LOWER WATER";
-    waterHealthStatus.hidden = currentLevel !== 2;
+    waterStatusTitle.textContent = currentLevel === 3 ? "CHAMBER WATER" : "LOWER WATER";
+    waterHealthStatus.hidden = currentLevel !== 3;
     waterHeightOutput.textContent =
       `WATER HEIGHT ${Math.round(HEIGHT - waterSurfaceY)} PX`;
     waterCountdownOutput.textContent = atMaximumLevel
@@ -2948,14 +3247,14 @@
       : player.health <= 35 || waterWarningTimer > 0 || millisecondsUntilRise <= 3000
         ? "warning"
         : "active";
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       updateEnvironmentalStatus();
       updateLeverOrderStatus();
     }
   }
 
   function toggleNearbyLever() {
-    if (gamePaused || levelComplete || (currentLevel !== 1 && currentLevel !== 2)) {
+    if (gamePaused || levelComplete || (currentLevel !== 1 && currentLevel !== 2 && currentLevel !== 3)) {
       return false;
     }
 
@@ -2964,7 +3263,7 @@
       return false;
     }
     if (lever.submerged) {
-      waterWarningText = currentLevel === 2
+      waterWarningText = currentLevel === 3
         ? `${getLeverDisplayName(lever)} IS SUBMERGED - CONTROL DISABLED`
         : `LEVER ${lever.id} IS SUBMERGED - CONTROL DISABLED`;
       waterWarningTimer = 2;
@@ -2972,7 +3271,7 @@
       return false;
     }
 
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       const expectedId = LEVEL_TWO_LEVER_ORDER[levelTwoLeverOrderProgress];
       if (lever.isOn) {
         waterWarningText = `${getLeverDisplayName(lever)} IS LATCHED ON`;
@@ -3015,7 +3314,7 @@
 
   function drawLowerControlLevers(time) {
     const nearbyLever = getLowerLeverInRange();
-    const activeLevers = currentLevel === 1 ? lowerControlLevers : levelTwoControlLevers;
+    const activeLevers = currentLevel === 3 ? levelTwoControlLevers : lowerControlLevers;
     for (const lever of activeLevers) {
       const submerged = lever.submerged;
       const casing = submerged ? "#28363a" : "#343a36";
@@ -3058,22 +3357,22 @@
       ctx.font = "700 9px Segoe UI, Arial, sans-serif";
       ctx.fillStyle = submerged ? "#9ab0b3" : "#d5c29a";
       ctx.fillText(
-        currentLevel === 2 ? `${getLeverDisplayName(lever)} LEVER` : `LOWER LEVER ${lever.id}`,
+        currentLevel === 3 ? `${getLeverDisplayName(lever)} LEVER` : `LOWER LEVER ${lever.id}`,
         lever.x,
         lever.y - 30
       );
       if (nearbyLever === lever) {
         ctx.fillStyle = submerged ? "#ff9a76" : "#ffd08a";
         ctx.font = "700 8px Segoe UI, Arial, sans-serif";
-        const gate = currentLevel === 2 ? LEVEL_TWO_GATES[Number(lever.gateId) - 1] : null;
-        const nextLever = currentLevel === 2
+        const gate = currentLevel === 3 ? LEVEL_TWO_GATES[Number(lever.gateId) - 1] : null;
+        const nextLever = currentLevel === 3
           ? levelTwoControlLevers.find((control) =>
             control.id === LEVEL_TWO_LEVER_ORDER[levelTwoLeverOrderProgress])
           : null;
         ctx.fillText(
           submerged
             ? "SUBMERGED - DISABLED"
-            : currentLevel === 2
+            : currentLevel === 3
               ? lever.isOn
                 ? "ACTIVATED - LATCHED"
                 : lever.id === LEVEL_TWO_LEVER_ORDER[levelTwoLeverOrderProgress]
@@ -3090,7 +3389,7 @@
   }
 
   function drawRisingWater(time) {
-    if (currentLevel !== 1 && currentLevel !== 2) {
+    if (currentLevel !== 1 && currentLevel !== 2 && currentLevel !== 3) {
       return;
     }
 
@@ -3407,7 +3706,7 @@
   }
 
   function drawCoolingSlagCrusts(time) {
-    const crusts = currentLevel === 2 ? LEVEL_TWO_SLAG_CRUSTS : SLAG_CRUSTS;
+    const crusts = currentLevel === 3 ? LEVEL_TWO_SLAG_CRUSTS : SLAG_CRUSTS;
     for (const crust of crusts) {
       if (crust.state === "normal") {
         const timeUntilCooling = crust.startsAt - time;
@@ -3452,13 +3751,13 @@
   }
 
   function drawMovingMetalPlatforms(time) {
-    const platforms = currentLevel === 2
+    const platforms = currentLevel === 3
       ? LEVEL_TWO_MOVING_METAL_PLATFORMS
       : MOVING_METAL_PLATFORMS;
     for (let index = 0; index < platforms.length; index += 1) {
       const platform = platforms[index];
       const glint = 0.55 + Math.sin(time / 170 + index * 1.8) * 0.18;
-      if (currentLevel === 2) {
+      if (currentLevel === 3) {
         strokeLine(
           [[platform.minX + platform.width / 2, platform.y - 8], [platform.maxX + platform.width / 2, platform.y - 8]],
           "rgba(151, 155, 141, 0.42)",
@@ -3906,14 +4205,14 @@
       0,
       HAZARDS.length,
       ...hazards,
-      ...(currentLevel === 2 ? [RISING_WATER_COLLIDER] : [])
+      ...(currentLevel === 3 ? [RISING_WATER_COLLIDER] : [])
     );
     HAZARD_WARNING_ZONES.splice(0, HAZARD_WARNING_ZONES.length, ...warningZones);
     syncSlagCrustColliders();
   }
 
   function restorePuzzleState(snapshot) {
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       levelTwoLeverOrderProgress = snapshot.levelTwoLeverOrderProgress;
       for (let index = 0; index < levelTwoPuzzles.length; index += 1) {
         const puzzle = levelTwoPuzzles[index];
@@ -4080,7 +4379,7 @@
   }
 
   function updateWaterPlayerContact(deltaSeconds) {
-    if (currentLevel !== 2) {
+    if (currentLevel !== 3) {
       return false;
     }
 
@@ -4121,6 +4420,7 @@
 
   function showWaterGameOver() {
     gameOver = true;
+    retryGameOverButton.textContent = `RETRY LEVEL 0${currentLevel}`;
     gameOverOverlay.hidden = false;
     gameOverTitle.focus();
   }
@@ -4131,7 +4431,7 @@
   }
 
   function isGateColliderOpen(collider) {
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       const gateIndex = LEVEL_TWO_GATE_COLLIDERS.indexOf(collider);
       return gateIndex !== -1 && LEVEL_TWO_GATES[gateIndex].openProgress === 1;
     }
@@ -4144,10 +4444,17 @@
 
   function resolveHorizontalCollisions(movement) {
     const previousX = player.x;
-    const exitGateOpen = currentLevel === 2
-      ? LEVEL_TWO_GATES[2].openProgress === 1
-      : ACOUSTIC_GATE.state === "unlocked" ||
-        (currentLevel === 1 && UPPER_ACOUSTIC_GATE.state === "unlocked");
+    const playerBounds = getPlayerBounds();
+    const exitGateOpen = currentLevel === 3
+      ? LEVEL_TWO_GATES[2].openProgress === 1 &&
+        playerBounds.y < LEVEL_TWO_GATES[2].y + LEVEL_TWO_GATES[2].height &&
+        playerBounds.y + playerBounds.height > LEVEL_TWO_GATES[2].y
+      : currentLevel === 2
+        ? ACOUSTIC_GATE.state === "unlocked" &&
+          playerBounds.y < ACOUSTIC_GATE.y + ACOUSTIC_GATE.height &&
+          playerBounds.y + playerBounds.height > ACOUSTIC_GATE.y
+        : ACOUSTIC_GATE.state === "unlocked" ||
+          (currentLevel === 1 && UPPER_ACOUSTIC_GATE.state === "unlocked");
     const rightBoundary = exitGateOpen
       ? WIDTH + PLAYER_WIDTH / 2
       : WIDTH - PLAYER_WIDTH / 2;
@@ -4221,7 +4528,7 @@
   }
 
   function updatePlayer(deltaSeconds) {
-    if (gameOver) {
+    if (gameOver || finalActivationInProgress) {
       return;
     }
 
@@ -4275,12 +4582,61 @@
     player.animationTime += deltaSeconds;
     const requiredGatesUnlocked = currentLevel === 1
       ? ACOUSTIC_GATE.state === "unlocked" && UPPER_ACOUSTIC_GATE.state === "unlocked"
-      : currentLevel === 2
+      : currentLevel === 3
         ? LEVEL_TWO_GATES.every((gate) => gate.everOpened) && LEVEL_TWO_GATES[2].openProgress === 1
         : ACOUSTIC_GATE.state === "unlocked";
     if (requiredGatesUnlocked && getPlayerBounds().x >= WIDTH) {
-      completeCurrentLevel();
+      if (currentLevel === 3) {
+        beginFinalActivationSequence();
+      } else {
+        completeCurrentLevel();
+      }
     }
+  }
+
+  function beginFinalActivationSequence() {
+    if (finalActivationInProgress || levelComplete) {
+      return;
+    }
+    finalActivationInProgress = true;
+    finalActivationElapsed = 0;
+    player.vx = 0;
+    player.vy = 0;
+    pressedKeys.clear();
+    waterWarningText = "FINAL FOUNDRY CORE ACTIVATING";
+    waterWarningOutput.textContent = waterWarningText;
+  }
+
+  function drawFinalActivationEffect() {
+    if (!finalActivationInProgress) {
+      return;
+    }
+
+    const progress = Math.min(1, finalActivationElapsed / FINAL_ACTIVATION_DURATION_SECONDS);
+    const pulse = 0.72 + Math.sin(finalActivationElapsed * 9) * 0.18;
+    const radius = 30 + progress * 520;
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    const glow = ctx.createRadialGradient(640, 347, 8, 640, 347, radius);
+    glow.addColorStop(0, `rgba(255, 236, 164, ${0.34 * pulse})`);
+    glow.addColorStop(0.28, `rgba(255, 147, 54, ${0.24 * pulse})`);
+    glow.addColorStop(1, "rgba(255, 89, 26, 0)");
+    rect(0, 0, WIDTH, HEIGHT, glow);
+    ctx.globalAlpha = 0.25 + progress * 0.55;
+    ctx.strokeStyle = "#ffd780";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(640, 347, 24 + progress * 108, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(640, 347, 38 + progress * 154, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = Math.min(1, progress * 1.8);
+    ctx.fillStyle = "#ffe4a0";
+    ctx.font = "700 20px Segoe UI, Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("FOUNDRY CORE ACTIVATED", 640, 154);
+    ctx.restore();
   }
 
   function drawPlayer() {
@@ -4295,7 +4651,7 @@
     ctx.save();
     ctx.fillStyle = "rgba(0, 0, 0, 0.52)";
     ctx.beginPath();
-    const shadowY = currentLevel === 2 && player.onGround
+    const shadowY = currentLevel !== 1 && player.onGround
       ? player.y + PLAYER_HEIGHT + 2
       : PLAYER_GROUND_Y + 2;
     ctx.ellipse(player.x, shadowY, 15, 3.5, 0, 0, Math.PI * 2);
@@ -4447,18 +4803,26 @@
   function render(timestamp) {
     const deltaSeconds = lastTime === null ? 0 : Math.min((timestamp - lastTime) / 1000, 0.05);
     lastTime = timestamp;
-    if (!gamePaused && !levelComplete && !gameOver) {
-      gameTime += deltaSeconds * 1000;
-      levelElapsedSeconds += deltaSeconds;
-      updateMovingMetalPlatforms(deltaSeconds);
-      updateSlagCrusts();
-      updateWaterSystem(deltaSeconds);
-      updatePlayer(deltaSeconds);
-      updateBells(deltaSeconds);
-      updatePuzzle(deltaSeconds);
-      updateAcousticGate(deltaSeconds);
-      updateAcousticWaves(deltaSeconds);
-      updateCheckpointFeedback(deltaSeconds);
+    if (!gamePaused && !levelComplete && !gameOver && !menuOpen) {
+      if (finalActivationInProgress) {
+        finalActivationElapsed += deltaSeconds;
+        if (finalActivationElapsed >= FINAL_ACTIVATION_DURATION_SECONDS) {
+          finalActivationInProgress = false;
+          completeCurrentLevel();
+        }
+      } else {
+        gameTime += deltaSeconds * 1000;
+        levelElapsedSeconds += deltaSeconds;
+        updateMovingMetalPlatforms(deltaSeconds);
+        updateSlagCrusts();
+        updateWaterSystem(deltaSeconds);
+        updatePlayer(deltaSeconds);
+        updateBells(deltaSeconds);
+        updatePuzzle(deltaSeconds);
+        updateAcousticGate(deltaSeconds);
+        updateAcousticWaves(deltaSeconds);
+        updateCheckpointFeedback(deltaSeconds);
+      }
     }
 
     if (currentLevel === 1) {
@@ -4475,6 +4839,15 @@
       drawMovingMetalPlatforms(gameTime);
       drawLowerControlLevers(gameTime);
       drawRisingWater(gameTime);
+    } else if (currentLevel === 2) {
+      drawUpperFoundryBackground(gameTime);
+      drawSlagChannel(gameTime);
+      drawPlatforms();
+      drawWalkwayHazardGaps();
+      drawMovingMetalPlatforms(gameTime);
+      drawBells(gameTime);
+      drawLowerControlLevers(gameTime);
+      drawRisingWater(gameTime);
     } else {
       drawUpperFoundryBackground(gameTime);
       drawSlagChannel(gameTime);
@@ -4487,7 +4860,7 @@
       drawRisingWater(gameTime);
     }
 
-    if (currentLevel === 2) {
+    if (currentLevel === 3) {
       for (const gate of LEVEL_TWO_GATES) {
         drawAcousticGate(gate, gameTime);
       }
@@ -4501,6 +4874,7 @@
     drawCheckpoint(gameTime);
     drawEmbers(gamePaused || levelComplete ? 0 : deltaSeconds);
     drawAtmosphere();
+    drawFinalActivationEffect();
     drawAcousticWaves();
     drawPlayer();
     drawControls();

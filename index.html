@@ -40,6 +40,7 @@
           <div class="victory-actions">
             <button id="replay-level" type="button">REPLAY LEVEL 1</button>
             <button id="continue-level" type="button">CONTINUE TO LEVEL 2</button>
+            <button id="victory-main-menu" type="button">MAIN MENU</button>
           </div>
         </section>
       </div>
@@ -50,6 +51,22 @@
           <p id="game-over-copy">The rising water overwhelmed the player. Restart the chamber and reach higher ground.</p>
           <div class="victory-actions">
             <button id="retry-game-over" type="button">RETRY LEVEL 2</button>
+            <button id="game-over-main-menu" type="button">MAIN MENU</button>
+          </div>
+        </section>
+      </div>
+      <div id="main-menu-overlay" class="level-transition-overlay main-menu-overlay" hidden>
+        <section class="level-transition-card" role="dialog" aria-modal="true" aria-labelledby="main-menu-title">
+          <p class="transition-kicker">EMBERWORKS CAMPAIGN</p>
+          <h2 id="main-menu-title" tabindex="-1">Foundry Hall</h2>
+          <p>Select any unlocked chamber. Your completed-level records are saved in this browser.</p>
+          <div class="menu-level-actions">
+            <button id="menu-level-1" type="button">LEVEL 1 · SPLIT-LANE FOUNDRY</button>
+            <button id="menu-level-2" type="button">LEVEL 2 · UPPER FOUNDRY</button>
+            <button id="menu-level-3" type="button">LEVEL 3 · FINAL CHAMBER</button>
+          </div>
+          <div class="victory-actions">
+            <button id="close-main-menu" type="button">RETURN TO GAME</button>
           </div>
         </section>
       </div>
@@ -74,6 +91,7 @@
       </div>
       <div class="audio-controls" role="group" aria-label="Bell audio settings">
         <button id="game-pause" type="button" aria-pressed="false">PAUSE (P)</button>
+        <button id="open-main-menu" type="button">MENU</button>
         <button id="bell-mute" type="button" aria-pressed="false">MUTE (M)</button>
         <label for="bell-volume">VOL</label>
         <input id="bell-volume" type="range" min="0" max="1" step="0.01" value="0.45" aria-label="Bell volume">
