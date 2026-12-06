@@ -1574,7 +1574,7 @@
     puzzleTitle.textContent = "DUAL-LANE FOUNDRY CHIME";
     canvas.setAttribute(
       "aria-label",
-      "A dark foundry with upper and lower metal lanes, six bells, two acoustic gates, and flooding lower control levers"
+      "A dark foundry with upper and lower metal lanes, six bells, two acoustic gates, moving metal platforms, spreading cooling slag, and flooding lower control levers"
     );
     TUTORIAL_STEPS[0].text = "Walk with A / D or the arrow keys. Use Space to jump onto the moving lifts and clear hazards. The lower walkway stays open as a safe route.";
     TUTORIAL_STEPS[2].text = "Solve each lane separately before its chord timer expires. The lower and upper tunes have independent countdowns; a wrong note resets only that lane.";
@@ -1729,7 +1729,7 @@
       "aria-label",
       "The Upper Foundry: an elevated catwalk above molten slag with three musical bells and an acoustic gate"
     );
-    TUTORIAL_STEPS[2].text = "Ring the Upper Foundry bells in order. A wrong bell resets your progress, but you can try again.";
+    TUTORIAL_STEPS[2].text = "Ring the Upper Foundry bells in order and complete the chord before its countdown expires. A wrong bell resets your progress, but you can try again.";
     TUTORIAL_STEPS[0].text = "Walk with A / D or the arrow keys. Press Space or the jump button to clear gaps above the molten slag.";
     TUTORIAL_STEPS[2].sequence = LEVEL_TWO_BELL_SEQUENCE.join(" \u2192 ");
     TUTORIAL_STEPS[3].text = "The correct tune sends a harmonic chord to the gate on the right. Wait for it to rise, then pass through.";
@@ -2050,7 +2050,11 @@
         playerBellInputs.length = 0;
         sequenceProgress = 0;
         puzzleFeedbackTimer = 1.8;
-        updatePuzzlePanel("Lower chord expired - sequence reset.", "error", true);
+        updatePuzzlePanel(
+          currentLevel === 1 ? "Lower chord expired - sequence reset." : "Chord expired - sequence reset.",
+          "error",
+          true
+        );
       }
     }
 
@@ -2127,7 +2131,9 @@
     }
 
     let stateChanged = false;
-    for (const crust of SLAG_CRUSTS) {
+    const newlyBlocked = [];
+    for (let index = 0; index < SLAG_CRUSTS.length; index += 1) {
+      const crust = SLAG_CRUSTS[index];
       const elapsed = gameTime - crust.startsAt;
       const nextState = elapsed < 0
         ? "normal"
@@ -2137,11 +2143,31 @@
       if (crust.state !== nextState) {
         crust.state = nextState;
         stateChanged = true;
+        if (nextState === "blocked") {
+          newlyBlocked.push(SLAG_CRUST_COLLIDERS[index]);
+        }
       }
     }
 
     if (stateChanged) {
       syncSlagCrustColliders();
+      for (const collider of newlyBlocked) {
+        if (!rectanglesOverlap(getPlayerBounds(), collider)) {
+          continue;
+        }
+        const playerIsLeft = player.x < collider.x + collider.width / 2;
+        const candidateCenters = playerIsLeft
+          ? [collider.x - PLAYER_WIDTH / 2, collider.x + collider.width + PLAYER_WIDTH / 2]
+          : [collider.x + collider.width + PLAYER_WIDTH / 2, collider.x - PLAYER_WIDTH / 2];
+        const safeCenter = candidateCenters.find((centerX) => {
+          const candidateBounds = getPlayerBounds(centerX);
+          return !SOLID_COLLIDERS.some(
+            (solid) => solid !== collider && rectanglesOverlap(candidateBounds, solid)
+          );
+        });
+        player.x = safeCenter === undefined ? candidateCenters[0] : safeCenter;
+        player.vx = 0;
+      }
     }
     updateEnvironmentalStatus();
   }
@@ -2646,15 +2672,20 @@
         continue;
       }
 
+      const spreadProgress = crust.state === "cooling"
+        ? Math.min(1, (time - crust.startsAt) / SLAG_COOLING_DURATION_MS)
+        : 1;
+      const drawWidth = crust.width * (0.25 + spreadProgress * 0.75);
+      const drawX = crust.x + (crust.width - drawWidth) / 2;
       ctx.save();
       if (crust.state === "cooling") {
         ctx.globalAlpha = 0.78 + Math.sin(time / 95 + crust.x) * 0.18;
       }
       ctx.drawImage(
         SLAG_CRUST_SPRITES[crust.state],
-        crust.x,
+        drawX,
         crust.y - crust.height - 6,
-        crust.width,
+        drawWidth,
         crust.height + 6
       );
       ctx.restore();
