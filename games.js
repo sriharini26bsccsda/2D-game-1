@@ -49,9 +49,16 @@
     y: 302,
     width: 108,
     height: PLAYER_GROUND_Y - 302,
-    state: "locked"
+    state: "locked",
+    openProgress: 0
   };
-  const SOLID_COLLIDERS = [...PLATFORMS, ACOUSTIC_GATE];
+  const ACOUSTIC_GATE_COLLIDER = {
+    x: ACOUSTIC_GATE.x,
+    y: ACOUSTIC_GATE.y,
+    width: ACOUSTIC_GATE.width,
+    height: ACOUSTIC_GATE.height
+  };
+  const SOLID_COLLIDERS = [...PLATFORMS, ACOUSTIC_GATE_COLLIDER];
   const embers = Array.from({ length: 34 }, (_, index) => ({
     x: (index * 197 + 83) % WIDTH,
     y: (index * 113 + 90) % 575,
@@ -552,6 +559,23 @@
     playBellNotes(bells.map((bell) => bell.frequency), 0.055, 0.015, 2.1);
   }
 
+  function playGateUnlockSound() {
+    playBellNotes([783.99, 1046.5], 0.035, 0.008, 0.65);
+  }
+
+  function updateAcousticGate(deltaSeconds) {
+    if (ACOUSTIC_GATE.state !== "opening") {
+      return;
+    }
+
+    ACOUSTIC_GATE.openProgress = Math.min(1, ACOUSTIC_GATE.openProgress + deltaSeconds / 1.5);
+    ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height * (1 - ACOUSTIC_GATE.openProgress);
+    if (ACOUSTIC_GATE.openProgress === 1) {
+      ACOUSTIC_GATE.state = "unlocked";
+      updatePuzzlePanel("Tune complete - acoustic gate unlocked!", "solved");
+    }
+  }
+
   function playPuzzleErrorTone() {
     playBellNotes([196], 0.035, 0.008, 0.3);
   }
@@ -627,12 +651,15 @@
     sequenceProgress = playerBellInputs.length;
     if (sequenceProgress === CORRECT_BELL_SEQUENCE.length) {
       puzzleSolved = true;
-      ACOUSTIC_GATE.state = "unlocked";
+      ACOUSTIC_GATE.state = "opening";
+      ACOUSTIC_GATE.openProgress = 0;
+      ACOUSTIC_GATE_COLLIDER.height = ACOUSTIC_GATE.height;
       if (!completionRewardGranted) {
         completionRewardGranted = true;
         puzzleFeedbackTimer = 0;
-        updatePuzzlePanel("Tune complete - acoustic gate unlocked!", "solved");
+        updatePuzzlePanel("Tune complete - acoustic gate opening!", "solved");
         playPuzzleCompletionChord();
+        playGateUnlockSound();
       }
       return "completed";
     }
@@ -955,8 +982,11 @@
   }
 
   function drawAcousticGate(time) {
+    const locked = ACOUSTIC_GATE.state === "locked";
+    const opening = ACOUSTIC_GATE.state === "opening";
     const unlocked = ACOUSTIC_GATE.state === "unlocked";
     const { x, y, width, height } = ACOUSTIC_GATE;
+    const doorHeight = height * (1 - ACOUSTIC_GATE.openProgress);
     const frameX = x - 12;
     const frameY = y - 15;
     const frameWidth = width + 24;
@@ -975,47 +1005,52 @@
     ctx.fillStyle = "#d9c99e";
     ctx.fillText("ACOUSTIC GATE", x + width / 2, frameY - 5);
     ctx.font = "700 8px Segoe UI, Arial, sans-serif";
-    ctx.fillStyle = unlocked ? "#a4e89a" : "#ff9470";
-    ctx.fillText(unlocked ? "UNLOCKED" : "LOCKED", x + width / 2, frameY + 3);
+    ctx.fillStyle = locked ? "#ff9470" : opening ? "#ffd078" : "#a4e89a";
+    ctx.fillText(locked ? "LOCKED" : opening ? "OPENING" : "UNLOCKED", x + width / 2, frameY + 3);
+
+    const leaves = [{ x, width: width / 2 }, { x: x + width / 2, width: width / 2 }];
+    for (const leaf of leaves) {
+      if (doorHeight <= 4) {
+        continue;
+      }
+
+      const metal = ctx.createLinearGradient(leaf.x, y, leaf.x + leaf.width, y);
+      metal.addColorStop(0, "#272d2b");
+      metal.addColorStop(0.5, locked ? "#4b5048" : "#5b6255");
+      metal.addColorStop(1, "#222725");
+      rect(leaf.x, y, leaf.width, doorHeight, metal);
+      ctx.strokeStyle = locked ? "#93866a" : "#82906f";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(leaf.x + 2, y + 2, leaf.width - 4, doorHeight - 4);
+      if (doorHeight > 24) {
+        rect(leaf.x + 7, y + 12, Math.max(3, leaf.width - 14), doorHeight - 24, "#343a36");
+      }
+      for (let barY = y + 30; barY < y + doorHeight - 16; barY += 34) {
+        rect(leaf.x + 9, barY, Math.max(2, leaf.width - 18), 4, "#74715f");
+        rect(leaf.x + 9, barY + 4, Math.max(2, leaf.width - 18), 2, "#1c2220");
+      }
+      if (doorHeight > 20) {
+        for (const boltY of [y + 10, y + doorHeight - 10]) {
+          ctx.beginPath();
+          ctx.arc(leaf.x + leaf.width / 2, boltY, 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = locked ? "#c2a66f" : "#a9ba8d";
+          ctx.fill();
+        }
+      }
+    }
 
     const lampX = x + width / 2;
     const lampY = y + 14;
     ctx.save();
-    ctx.shadowColor = unlocked ? "#83e895" : "#ff6448";
+    ctx.shadowColor = locked ? "#ff6448" : opening ? "#ffc45e" : "#83e895";
     ctx.shadowBlur = 12 + Math.sin(time / 180) * 3;
     ctx.beginPath();
     ctx.arc(lampX, lampY, 5, 0, Math.PI * 2);
-    ctx.fillStyle = unlocked ? "#9aff9d" : "#ff6248";
+    ctx.fillStyle = locked ? "#ff6248" : opening ? "#ffc45e" : "#9aff9d";
     ctx.fill();
     ctx.restore();
 
-    const panelWidth = unlocked ? 22 : width / 2;
-    const leaves = unlocked
-      ? [{ x, width: panelWidth }, { x: x + width - panelWidth, width: panelWidth }]
-      : [{ x, width: panelWidth }, { x: x + panelWidth, width: panelWidth }];
-    for (const leaf of leaves) {
-      const metal = ctx.createLinearGradient(leaf.x, y, leaf.x + leaf.width, y);
-      metal.addColorStop(0, "#272d2b");
-      metal.addColorStop(0.5, unlocked ? "#5b6255" : "#4b5048");
-      metal.addColorStop(1, "#222725");
-      rect(leaf.x, y, leaf.width, height, metal);
-      ctx.strokeStyle = unlocked ? "#82906f" : "#93866a";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(leaf.x + 2, y + 2, leaf.width - 4, height - 4);
-      rect(leaf.x + 7, y + 12, Math.max(3, leaf.width - 14), height - 24, "#343a36");
-      for (let barY = y + 30; barY < y + height - 16; barY += 34) {
-        rect(leaf.x + 9, barY, Math.max(2, leaf.width - 18), 4, "#74715f");
-        rect(leaf.x + 9, barY + 4, Math.max(2, leaf.width - 18), 2, "#1c2220");
-      }
-      for (const boltY of [y + 10, y + height - 10]) {
-        ctx.beginPath();
-        ctx.arc(leaf.x + leaf.width / 2, boltY, 2.5, 0, Math.PI * 2);
-        ctx.fillStyle = unlocked ? "#a9ba8d" : "#c2a66f";
-        ctx.fill();
-      }
-    }
-
-    if (!unlocked) {
+    if (locked) {
       const lockX = x + width / 2;
       const lockY = y + height / 2;
       ctx.beginPath();
@@ -1109,7 +1144,7 @@
 
     for (const platform of SOLID_COLLIDERS) {
       if (
-        (platform === ACOUSTIC_GATE && ACOUSTIC_GATE.state === "unlocked") ||
+        (platform === ACOUSTIC_GATE_COLLIDER && ACOUSTIC_GATE.state === "unlocked") ||
         platform.oneWay ||
         !rectanglesOverlap(getPlayerBounds(), platform)
       ) {
@@ -1140,7 +1175,7 @@
     player.onGround = false;
 
     for (const platform of SOLID_COLLIDERS) {
-      if (platform === ACOUSTIC_GATE && ACOUSTIC_GATE.state === "unlocked") {
+      if (platform === ACOUSTIC_GATE_COLLIDER && ACOUSTIC_GATE.state === "unlocked") {
         continue;
       }
 
@@ -1364,6 +1399,7 @@
     updatePlayer(deltaSeconds);
     updateBells(deltaSeconds);
     updatePuzzle(deltaSeconds);
+    updateAcousticGate(deltaSeconds);
 
     drawBackground(timestamp);
     drawPipesAndGauges(timestamp);
