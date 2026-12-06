@@ -130,7 +130,7 @@
   const WATER_GAME_OVER_SECONDS = 8;
   const LOWER_CHORD_TIMEOUT_SECONDS = 9;
   const UPPER_CHORD_TIMEOUT_SECONDS = 8;
-  const LEVEL_TWO_CHORD_TIMEOUT_SECONDS = 10;
+  const LEVEL_TWO_TARGET_TIMEOUT_SECONDS = 20;
   const SLAG_COOLING_DURATION_MS = 5000;
   const LEVEL_PROGRESS_KEY = "emberworks.progress.v1";
 
@@ -292,6 +292,34 @@
     { x: 390, y: 340, width: 410, height: 10, oneWay: true },
     { x: 850, y: 340, width: WIDTH - 850, height: 10, oneWay: true }
   ];
+  const LEVEL_TWO_MOVING_METAL_PLATFORMS = [
+    {
+      x: 345, initialX: 345, y: 520, width: 110, height: 12,
+      minX: 335, maxX: 395, speed: 48, direction: 1, initialDirection: 1, oneWay: true
+    },
+    {
+      x: 800, initialX: 800, y: 430, width: 100, height: 12,
+      minX: 790, maxX: 830, speed: 38, direction: -1, initialDirection: -1,
+      minY: 395, maxY: 435, initialY: 430, verticalSpeed: 30, verticalDirection: -1,
+      initialVerticalDirection: -1, oneWay: true
+    },
+    {
+      x: 345, initialX: 345, y: 300, width: 96, height: 12,
+      minX: 330, maxX: 375, speed: 32, direction: 1, initialDirection: 1, oneWay: true
+    }
+  ];
+  const LEVEL_TWO_SLAG_CRUSTS = [
+    { x: 178, y: 470, width: 72, height: 30, startsAt: 18000, state: "normal" },
+    { x: 570, y: 340, width: 72, height: 30, startsAt: 38000, state: "normal" },
+    { x: 980, y: 470, width: 72, height: 30, startsAt: 58000, state: "normal" }
+  ];
+  const LEVEL_TWO_SLAG_CRUST_COLLIDERS = LEVEL_TWO_SLAG_CRUSTS.map((crust) => ({
+    x: crust.x,
+    y: crust.y - crust.height,
+    width: crust.width,
+    height: crust.height,
+    crust
+  }));
   const LEVEL_TWO_HAZARDS = [
     { x: 360, y: SLAG_CHANNEL_Y + 4, width: 70, height: HEIGHT - SLAG_CHANNEL_Y - 4 },
     { x: 820, y: SLAG_CHANNEL_Y + 4, width: 80, height: HEIGHT - SLAG_CHANNEL_Y - 4 },
@@ -326,6 +354,7 @@
     unlocked: false,
     everOpened: false,
     openProgress: 0,
+    countdown: 0,
     particleTimer: 0
   }));
   const LEVEL_TWO_GATE_COLLIDERS = LEVEL_TWO_GATES.map((gate) => ({
@@ -591,7 +620,6 @@
       sequence: sequences[lane].slice(),
       inputs: [],
       progress: 0,
-      countdown: 0,
       solved: false,
       feedbackTimer: 0,
       attempts: 0,
@@ -658,7 +686,6 @@
     levelTwoPuzzles: levelTwoPuzzles.map((puzzle) => ({
       inputs: puzzle.inputs.slice(),
       progress: puzzle.progress,
-      countdown: puzzle.countdown,
       solved: puzzle.solved,
       feedbackTimer: puzzle.feedbackTimer
     })),
@@ -666,7 +693,8 @@
       state: gate.state,
       unlocked: gate.unlocked,
       everOpened: gate.everOpened,
-      openProgress: gate.openProgress
+      openProgress: gate.openProgress,
+      countdown: gate.countdown
     })),
     levelTwoLevers: levelTwoControlLevers.map((lever) => ({
       isOn: lever.isOn,
@@ -1680,6 +1708,8 @@
         if (result.status === "incorrect") {
           emitAcousticWave(bell, "incorrect", result.puzzle.gate);
           playPuzzleErrorTone();
+        } else if (result.status === "progress") {
+          emitAcousticWave(bell, "correct", result.puzzle.gate);
         } else if (result.status === "completed") {
           playPuzzleCompletionChord(result.puzzle.sequence);
           if (result.gateUnlocked) {
@@ -1719,7 +1749,7 @@
       ? levelTwoPuzzles[0].sequence.length
       : CORRECT_BELL_SEQUENCE.length;
     const countdown = currentLevel === 2
-      ? levelTwoPuzzles[0].countdown
+      ? levelTwoPuzzles[0].gate.countdown
       : puzzleCountdownTimer;
     puzzleCount.textContent = `${progress} / ${sequenceLength}`;
     puzzleMessage.textContent = message;
@@ -1742,7 +1772,7 @@
       ? levelTwoPuzzle.sequence.length
       : UPPER_BELL_SEQUENCE.length;
     const countdown = levelTwoPuzzle
-      ? levelTwoPuzzle.countdown
+      ? levelTwoPuzzle.lane === "lower" ? levelTwoPuzzle.gate.countdown : 0
       : upperPuzzleCountdownTimer;
     upperPuzzleCount.textContent = `${progress} / ${sequenceLength}`;
     upperPuzzleMessage.textContent = message;
@@ -1751,18 +1781,6 @@
     upperPuzzleStatus.classList.remove("is-error", "is-progress", "is-solved", "is-error-flash");
     if (state) {
       upperPuzzleStatus.classList.add(`is-${state}`);
-    }
-  }
-
-  function updateThirdPuzzlePanel(message, state) {
-    const puzzle = levelTwoPuzzles[2];
-    thirdPuzzleCount.textContent = `${puzzle.progress} / ${puzzle.sequence.length}`;
-    thirdPuzzleMessage.textContent = message;
-    updateChordCountdownDisplay(thirdPuzzleTimerOutput, puzzle.countdown);
-    thirdPuzzleStatus.dataset.state = state || "idle";
-    thirdPuzzleStatus.classList.remove("is-error", "is-progress", "is-solved", "is-error-flash");
-    if (state) {
-      thirdPuzzleStatus.classList.add(`is-${state}`);
     }
   }
 
@@ -1913,7 +1931,6 @@
     for (const puzzle of levelTwoPuzzles) {
       puzzle.inputs.length = 0;
       puzzle.progress = 0;
-      puzzle.countdown = 0;
       puzzle.solved = false;
       puzzle.feedbackTimer = 0;
       puzzle.attempts = 0;
@@ -1926,6 +1943,7 @@
       gate.unlocked = false;
       gate.everOpened = false;
       gate.openProgress = 0;
+      gate.countdown = 0;
       gate.particleTimer = 0;
       LEVEL_TWO_GATE_COLLIDERS[index].height = gate.height;
 
@@ -2132,11 +2150,11 @@
       "aria-label",
       "The Final Foundry Chamber: upper, middle, and lower platforms with four musical bells, three acoustic gates, control levers, molten slag, and rising water"
     );
-    TUTORIAL_STEPS[0].text = "Walk with A / D or the arrow keys. Jump between the lower, middle, and upper platforms. Avoid molten channels as water rises below.";
-    TUTORIAL_STEPS[1].text = "Strike lower bells A-B and upper bells C-D with E, J, or X. Each gate needs both lane sequences; press F beside its lever after both are complete.";
-    TUTORIAL_STEPS[2].text = "Each lane tracks its own strict sequence and timer. A wrong note during a sequence or a timeout resets only that lane; both lanes must finish to unlock a gate.";
+    TUTORIAL_STEPS[0].text = "Walk with A / D or the arrow keys. Jump between the lower, middle, and upper platforms; moving lifts bridge the wider gaps. Keep a safe route as slag cools and water rises.";
+    TUTORIAL_STEPS[1].text = "Strike lower bells A-B and upper bells C-D with E, J, or X. Each gate needs both lane sequences; its own 20-second target timer starts on the first correct note.";
+    TUTORIAL_STEPS[2].text = "Each lane tracks its sequence independently. A wrong note resets that lane; if a gate's timer expires, both of its sequences reset. Solve both to unlock that gate.";
     TUTORIAL_STEPS[2].sequence = "G1: A \u2192 B / C \u2192 D  |  G2: B \u2192 A \u2192 B / D \u2192 C \u2192 D  |  G3: A \u2192 B \u2192 A / C \u2192 D \u2192 C";
-    TUTORIAL_STEPS[3].text = "After both lane chords are solved, use that gate's lever to animate it open. Open all three gates, keep the final gate open, and reach the right exit.";
+    TUTORIAL_STEPS[3].text = "Activate levers in this order: Gate 1 lower, Gate 1 upper, Gate 2 lower, Gate 2 upper, Gate 3 lower, Gate 3 upper. Submerged switches are disabled; jump to higher platforms to escape the water.";
 
     ACOUSTIC_GATE.state = "locked";
     ACOUSTIC_GATE.openProgress = 0;
@@ -2155,12 +2173,14 @@
     gateTwoLabel.textContent = "GATE 2";
     gateThreeLabel.textContent = "GATE 3";
     setCollisionLayout(
-      LEVEL_TWO_PLATFORMS,
+      [...LEVEL_TWO_PLATFORMS, ...LEVEL_TWO_MOVING_METAL_PLATFORMS],
       LEVEL_TWO_HAZARDS,
       LEVEL_TWO_WARNING_ZONES,
       LEVEL_TWO_GATE_COLLIDERS
     );
 
+    resetMovingMetalPlatforms();
+    resetSlagCrusts();
     for (let index = 0; index < bells.length; index += 1) {
       const bell = bells[index];
       const layout = LEVEL_TWO_BELL_LAYOUT[index];
@@ -2337,7 +2357,10 @@
       `GATE ${puzzle.gateId} ${puzzle.lane.toUpperCase()}: ${puzzle.sequence.join(" \u2192 ")}`;
     panel.count.textContent = `${puzzle.progress} / ${puzzle.sequence.length}`;
     panel.message.textContent = message;
-    updateChordCountdownDisplay(panel.timer, puzzle.countdown);
+    updateChordCountdownDisplay(
+      panel.timer,
+      puzzle.lane === "lower" ? puzzle.gate.countdown : 0
+    );
     panel.status.dataset.state = state || "idle";
     panel.status.classList.remove("is-error", "is-progress", "is-solved", "is-error-flash");
     if (state) {
@@ -2380,7 +2403,6 @@
         puzzleAttempts += 1;
         puzzle.inputs.length = 0;
         puzzle.progress = 0;
-        puzzle.countdown = 0;
         puzzle.feedbackTimer = 1.2;
         updateLevelTwoPuzzlePanel(
           puzzle,
@@ -2398,22 +2420,26 @@
       puzzle.progress = puzzle.inputs.length;
       puzzle.correctInputs += 1;
       correctBellInputs += 1;
-      if (puzzle.progress === 1) {
-        puzzle.countdown = LEVEL_TWO_CHORD_TIMEOUT_SECONDS;
+      if (puzzle.progress === 1 && puzzle.gate.countdown === 0) {
+        puzzle.gate.countdown = LEVEL_TWO_TARGET_TIMEOUT_SECONDS;
       }
       awardCorrectBellStrike(sequencePosition, `gate-${puzzle.id}`);
 
       if (puzzle.progress === puzzle.sequence.length) {
-        puzzle.countdown = 0;
         puzzle.solved = true;
         const gatePuzzles = levelTwoPuzzles.filter((target) => target.gate === puzzle.gate);
         const gateUnlocked = gatePuzzles.every((target) => target.solved);
         if (gateUnlocked) {
+          puzzle.gate.countdown = 0;
           puzzle.gate.unlocked = true;
           puzzle.gate.state = puzzle.levers.every((lever) => lever.isOn) ? "opening" : "unlocked";
           puzzle.gate.particleTimer = 0;
           updateGateStatus();
         }
+        updateChordCountdownDisplay(
+          levelTwoPuzzlePanels[(Number(puzzle.gateId) - 1) * 2].timer,
+          puzzle.gate.countdown
+        );
         awardSequenceCompletionBonus(`gate-${puzzle.id}`);
         updateLevelTwoPuzzlePanel(
           puzzle,
@@ -2559,24 +2585,33 @@
           }
         }
 
-        if (!puzzle.solved && puzzle.progress > 0) {
-          puzzle.countdown = Math.max(0, puzzle.countdown - deltaSeconds);
-          if (puzzle.countdown === 0) {
+      }
+
+      for (let gateIndex = 0; gateIndex < LEVEL_TWO_GATES.length; gateIndex += 1) {
+        const gate = LEVEL_TWO_GATES[gateIndex];
+        if (gate.unlocked || gate.countdown <= 0) {
+          continue;
+        }
+
+        gate.countdown = Math.max(0, gate.countdown - deltaSeconds);
+        const gatePuzzles = levelTwoPuzzles.filter((puzzle) => puzzle.gate === gate);
+        if (gate.countdown === 0) {
+          for (const puzzle of gatePuzzles) {
             puzzle.inputs.length = 0;
             puzzle.progress = 0;
+            puzzle.solved = false;
             puzzle.feedbackTimer = 1.8;
             updateLevelTwoPuzzlePanel(
               puzzle,
-              `Gate ${puzzle.gateId} ${puzzle.lane} chord expired - sequence reset.`,
+              `Gate ${gate.id} target timer expired - both lane sequences reset.`,
               "error"
             );
           }
         }
-      }
-      for (let index = 0; index < levelTwoPuzzles.length; index += 1) {
+
         updateChordCountdownDisplay(
-          levelTwoPuzzlePanels[index].timer,
-          levelTwoPuzzles[index].countdown
+          levelTwoPuzzlePanels[gateIndex * 2].timer,
+          gate.countdown
         );
       }
       return;
@@ -2634,17 +2669,25 @@
 
     environmentStatus.hidden = false;
     if (currentLevel === 2) {
-      const submergedLever = levelTwoControlLevers.find((lever) => lever.submerged);
-      const unopenedGates = LEVEL_TWO_GATES.filter((gate) => !gate.everOpened).length;
-      const message = submergedLever
-        ? `WARNING: GATE ${submergedLever.id} CONTROL SUBMERGED`
-        : unopenedGates > 0
-          ? `${unopenedGates} GATE${unopenedGates === 1 ? "" : "S"} REMAIN - SOLVE ITS CHORD AND OPERATE THE LEVER`
-          : "ALL THREE GATES HAVE BEEN OPERATED - REACH THE FINAL OPEN GATE";
+      const coolingCrust = LEVEL_TWO_SLAG_CRUSTS.find((crust) => crust.state === "cooling");
+      const blockedCount = LEVEL_TWO_SLAG_CRUSTS.filter((crust) => crust.state === "blocked").length;
+      const upcomingCrust = LEVEL_TWO_SLAG_CRUSTS.find((crust) => crust.state === "normal");
+      const secondsUntilSpread = upcomingCrust
+        ? Math.max(0, Math.ceil((upcomingCrust.startsAt - gameTime) / 1000))
+        : 0;
+      const message = coolingCrust
+        ? `WARNING: COOLING SLAG AT X=${coolingCrust.x} - PLATFORM WILL BLOCK`
+        : upcomingCrust && secondsUntilSpread <= 10
+          ? `WARNING: SLAG SPREADING IN 00:${String(secondsUntilSpread).padStart(2, "0")}`
+          : blockedCount > 0
+            ? `${blockedCount} SLAG CRUST${blockedCount === 1 ? "" : "S"} BLOCKED - USE MOVING LIFTS OR SAFE ROUTES`
+            : "MOVING LIFTS ACTIVE - LOWER AND UPPER ROUTES AVAILABLE";
       if (environmentStatus.textContent !== message) {
         environmentStatus.textContent = message;
       }
-      environmentStatus.dataset.state = submergedLever ? "warning" : "active";
+      environmentStatus.dataset.state = coolingCrust || (upcomingCrust && secondsUntilSpread <= 10)
+        ? "warning"
+        : blockedCount > 0 ? "blocked" : "active";
       return;
     }
 
@@ -2673,34 +2716,41 @@
   }
 
   function syncSlagCrustColliders() {
-    const activeColliders = currentLevel === 1
-      ? SLAG_CRUSTS.flatMap((crust, index) => {
-        if (crust.state !== "blocked") {
-          return [];
-        }
-        const collider = SLAG_CRUST_COLLIDERS[index];
-        collider.x = crust.x;
-        collider.y = crust.y - crust.height;
-        collider.width = crust.width;
-        collider.height = crust.height;
-        return [collider];
-      })
-      : [];
+    const crusts = currentLevel === 2 ? LEVEL_TWO_SLAG_CRUSTS : SLAG_CRUSTS;
+    const colliders = currentLevel === 2
+      ? LEVEL_TWO_SLAG_CRUST_COLLIDERS
+      : SLAG_CRUST_COLLIDERS;
+    const allCrustColliders = [...SLAG_CRUST_COLLIDERS, ...LEVEL_TWO_SLAG_CRUST_COLLIDERS];
+    const activeColliders = crusts.flatMap((crust, index) => {
+      if (crust.state !== "blocked") {
+        return [];
+      }
+      const collider = colliders[index];
+      collider.x = crust.x;
+      collider.y = crust.y - crust.height;
+      collider.width = crust.width;
+      collider.height = crust.height;
+      return [collider];
+    });
     const persistentColliders = SOLID_COLLIDERS.filter(
-      (collider) => !SLAG_CRUST_COLLIDERS.includes(collider)
+      (collider) => !allCrustColliders.includes(collider)
     );
     SOLID_COLLIDERS.splice(0, SOLID_COLLIDERS.length, ...persistentColliders, ...activeColliders);
   }
 
   function updateSlagCrusts() {
-    if (currentLevel !== 1) {
+    if (currentLevel !== 1 && currentLevel !== 2) {
       return;
     }
 
+    const crusts = currentLevel === 2 ? LEVEL_TWO_SLAG_CRUSTS : SLAG_CRUSTS;
+    const colliders = currentLevel === 2
+      ? LEVEL_TWO_SLAG_CRUST_COLLIDERS
+      : SLAG_CRUST_COLLIDERS;
     let stateChanged = false;
     const newlyBlocked = [];
-    for (let index = 0; index < SLAG_CRUSTS.length; index += 1) {
-      const crust = SLAG_CRUSTS[index];
+    for (let index = 0; index < crusts.length; index += 1) {
+      const crust = crusts[index];
       const elapsed = gameTime - crust.startsAt;
       const nextState = elapsed < 0
         ? "normal"
@@ -2711,7 +2761,7 @@
         crust.state = nextState;
         stateChanged = true;
         if (nextState === "blocked") {
-          newlyBlocked.push(SLAG_CRUST_COLLIDERS[index]);
+          newlyBlocked.push(colliders[index]);
         }
       }
     }
@@ -2740,7 +2790,7 @@
   }
 
   function resetSlagCrusts() {
-    for (const crust of SLAG_CRUSTS) {
+    for (const crust of [...SLAG_CRUSTS, ...LEVEL_TWO_SLAG_CRUSTS]) {
       crust.state = "normal";
     }
     syncSlagCrustColliders();
@@ -2748,17 +2798,21 @@
   }
 
   function updateMovingMetalPlatforms(deltaSeconds) {
-    if (currentLevel !== 1) {
+    if (currentLevel !== 1 && currentLevel !== 2) {
       return;
     }
 
-    for (const platform of MOVING_METAL_PLATFORMS) {
+    const platforms = currentLevel === 2
+      ? LEVEL_TWO_MOVING_METAL_PLATFORMS
+      : MOVING_METAL_PLATFORMS;
+    for (const platform of platforms) {
       const playerBounds = getPlayerBounds();
       const wasRiding = player.onGround &&
         Math.abs(playerBounds.y + playerBounds.height - platform.y) <= 2 &&
         playerBounds.x < platform.x + platform.width &&
         playerBounds.x + playerBounds.width > platform.x;
       const previousX = platform.x;
+      const previousY = platform.y;
       platform.x += platform.speed * platform.direction * deltaSeconds;
       if (platform.x < platform.minX) {
         platform.x = platform.minX;
@@ -2768,16 +2822,32 @@
         platform.direction = -1;
       }
 
+      if (platform.minY !== undefined && platform.maxY !== undefined) {
+        platform.y += platform.verticalSpeed * platform.verticalDirection * deltaSeconds;
+        if (platform.y < platform.minY) {
+          platform.y = platform.minY;
+          platform.verticalDirection = 1;
+        } else if (platform.y > platform.maxY) {
+          platform.y = platform.maxY;
+          platform.verticalDirection = -1;
+        }
+      }
+
       if (wasRiding) {
         player.x += platform.x - previousX;
+        player.y += platform.y - previousY;
       }
     }
   }
 
   function resetMovingMetalPlatforms() {
-    for (const platform of MOVING_METAL_PLATFORMS) {
+    for (const platform of [...MOVING_METAL_PLATFORMS, ...LEVEL_TWO_MOVING_METAL_PLATFORMS]) {
       platform.x = platform.initialX;
       platform.direction = platform.initialDirection;
+      if (platform.initialY !== undefined) {
+        platform.y = platform.initialY;
+        platform.verticalDirection = platform.initialVerticalDirection;
+      }
     }
   }
 
@@ -3337,8 +3407,27 @@
   }
 
   function drawCoolingSlagCrusts(time) {
-    for (const crust of SLAG_CRUSTS) {
+    const crusts = currentLevel === 2 ? LEVEL_TWO_SLAG_CRUSTS : SLAG_CRUSTS;
+    for (const crust of crusts) {
       if (crust.state === "normal") {
+        const timeUntilCooling = crust.startsAt - time;
+        if (timeUntilCooling >= 0 && timeUntilCooling <= 10000) {
+          const pulse = 0.55 + Math.sin(time / 100) * 0.3;
+          const markerX = crust.x + crust.width / 2;
+          const markerY = crust.y - crust.height - 18;
+          ctx.save();
+          ctx.globalAlpha = pulse;
+          ctx.beginPath();
+          ctx.moveTo(markerX, markerY - 8);
+          ctx.lineTo(markerX - 7, markerY + 5);
+          ctx.lineTo(markerX + 7, markerY + 5);
+          ctx.closePath();
+          ctx.fillStyle = "#ffb95d";
+          ctx.shadowColor = "#ff7d32";
+          ctx.shadowBlur = 10;
+          ctx.fill();
+          ctx.restore();
+        }
         continue;
       }
 
@@ -3363,9 +3452,26 @@
   }
 
   function drawMovingMetalPlatforms(time) {
-    for (let index = 0; index < MOVING_METAL_PLATFORMS.length; index += 1) {
-      const platform = MOVING_METAL_PLATFORMS[index];
+    const platforms = currentLevel === 2
+      ? LEVEL_TWO_MOVING_METAL_PLATFORMS
+      : MOVING_METAL_PLATFORMS;
+    for (let index = 0; index < platforms.length; index += 1) {
+      const platform = platforms[index];
       const glint = 0.55 + Math.sin(time / 170 + index * 1.8) * 0.18;
+      if (currentLevel === 2) {
+        strokeLine(
+          [[platform.minX + platform.width / 2, platform.y - 8], [platform.maxX + platform.width / 2, platform.y - 8]],
+          "rgba(151, 155, 141, 0.42)",
+          2
+        );
+        if (platform.minY !== undefined && platform.maxY !== undefined) {
+          strokeLine(
+            [[platform.x + platform.width / 2, platform.minY - 8], [platform.x + platform.width / 2, platform.maxY - 8]],
+            "rgba(151, 155, 141, 0.42)",
+            2
+          );
+        }
+      }
       rect(platform.x - 4, platform.y + platform.height, platform.width + 8, 3, "#171b1b");
       rect(platform.x, platform.y + 4, platform.width, platform.height - 4, "#3b403d");
       rect(platform.x, platform.y, platform.width, 4, "#b2a27b");
@@ -3776,7 +3882,6 @@
       levelTwoPuzzles: levelTwoPuzzles.map((puzzle) => ({
         inputs: puzzle.inputs.slice(),
         progress: puzzle.progress,
-        countdown: puzzle.countdown,
         solved: puzzle.solved,
         feedbackTimer: puzzle.feedbackTimer
       })),
@@ -3784,7 +3889,8 @@
         state: gate.state,
         unlocked: gate.unlocked,
         everOpened: gate.everOpened,
-        openProgress: gate.openProgress
+        openProgress: gate.openProgress,
+        countdown: gate.countdown
       })),
       levelTwoLevers: levelTwoControlLevers.map((lever) => ({
         isOn: lever.isOn,
@@ -3803,6 +3909,7 @@
       ...(currentLevel === 2 ? [RISING_WATER_COLLIDER] : [])
     );
     HAZARD_WARNING_ZONES.splice(0, HAZARD_WARNING_ZONES.length, ...warningZones);
+    syncSlagCrustColliders();
   }
 
   function restorePuzzleState(snapshot) {
@@ -3813,7 +3920,6 @@
         const savedPuzzle = snapshot.levelTwoPuzzles[index];
         puzzle.inputs.splice(0, puzzle.inputs.length, ...savedPuzzle.inputs);
         puzzle.progress = savedPuzzle.progress;
-        puzzle.countdown = savedPuzzle.countdown;
         puzzle.solved = savedPuzzle.solved;
         puzzle.feedbackTimer = savedPuzzle.feedbackTimer;
       }
@@ -3825,6 +3931,7 @@
         gate.unlocked = savedGate.unlocked;
         gate.everOpened = savedGate.everOpened;
         gate.openProgress = savedGate.openProgress;
+        gate.countdown = savedGate.countdown;
         gate.particleTimer = 0;
         LEVEL_TWO_GATE_COLLIDERS[index].height = gate.height * (1 - gate.openProgress);
       }
@@ -4372,8 +4479,10 @@
       drawUpperFoundryBackground(gameTime);
       drawSlagChannel(gameTime);
       drawLevelTwoPlatforms();
+      drawMovingMetalPlatforms(gameTime);
       drawLevelTwoMoltenPatches(gameTime);
       drawBells(gameTime);
+      drawCoolingSlagCrusts(gameTime);
       drawLowerControlLevers(gameTime);
       drawRisingWater(gameTime);
     }
