@@ -702,11 +702,17 @@
     playBellNotes([196], 0.035, 0.008, 0.3);
   }
 
+  function getBellInRange(playerBounds = getPlayerBounds()) {
+    return bells.find((bell) => rectanglesOverlap(playerBounds, bell.zone)) || null;
+  }
+
   function strikeNearbyBell() {
-    const bell = bells.find((candidate) => candidate.id === player.nearbyBellId);
+    const bell = getBellInRange();
     if (!bell || bell.cooldownTimer > 0) {
+      player.nearbyBellId = bell ? bell.id : null;
       return false;
     }
+    player.nearbyBellId = bell.id;
 
     player.strikeTimer = 0.34;
     if (bell.x !== player.x) {
@@ -860,8 +866,9 @@
   }
 
   function updateBells(deltaSeconds) {
-    player.nearbyBellId = null;
     const playerBounds = getPlayerBounds();
+    const nearbyBell = getBellInRange(playerBounds);
+    player.nearbyBellId = nearbyBell ? nearbyBell.id : null;
     for (const bell of bells) {
       bell.ringTimer = Math.max(0, bell.ringTimer - deltaSeconds);
       bell.cooldownTimer = Math.max(0, bell.cooldownTimer - deltaSeconds);
@@ -877,10 +884,7 @@
         particle.life -= deltaSeconds;
       }
       bell.particles = bell.particles.filter((particle) => particle.life > 0);
-      const nearby = rectanglesOverlap(playerBounds, bell.zone);
-      if (nearby && player.nearbyBellId === null) {
-        player.nearbyBellId = bell.id;
-      }
+      const nearby = bell === nearbyBell;
       bell.state = bell.ringTimer > 0
         ? "ringing"
         : nearby
