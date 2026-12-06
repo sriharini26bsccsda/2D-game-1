@@ -100,10 +100,15 @@
     }
   ];
   const CORRECT_BELL_SEQUENCE = ["A", "C", "B"];
+  const POINTS_PER_CORRECT_BELL = 100;
+  const SEQUENCE_COMPLETION_BONUS = 500;
   const playerBellInputs = [];
   let sequenceProgress = 0;
   let puzzleSolved = false;
   let completionRewardGranted = false;
+  let currentScore = 0;
+  const scoredSequencePositions = new Set();
+  let sequenceBonusAwarded = false;
   let puzzleFeedbackTimer = 0;
   let checkpointPuzzleSnapshot = {
     inputs: [],
@@ -117,6 +122,7 @@
   const puzzlePanel = document.getElementById("bell-puzzle");
   const puzzleCount = document.getElementById("puzzle-count");
   const puzzleMessage = document.getElementById("puzzle-message");
+  const scoreValue = document.getElementById("score-value");
   const checkpointFeedback = document.getElementById("checkpoint-feedback");
   const TUTORIAL_STEPS = [
     {
@@ -766,6 +772,30 @@
     }
   }
 
+  function updateScoreDisplay() {
+    scoreValue.textContent = currentScore.toLocaleString();
+  }
+
+  function awardCorrectBellStrike(sequencePosition) {
+    if (scoredSequencePositions.has(sequencePosition)) {
+      return;
+    }
+
+    scoredSequencePositions.add(sequencePosition);
+    currentScore += POINTS_PER_CORRECT_BELL;
+    updateScoreDisplay();
+  }
+
+  function awardSequenceCompletionBonus() {
+    if (sequenceBonusAwarded) {
+      return;
+    }
+
+    sequenceBonusAwarded = true;
+    currentScore += SEQUENCE_COMPLETION_BONUS;
+    updateScoreDisplay();
+  }
+
   function renderTutorialStep() {
     const step = TUTORIAL_STEPS[tutorialStepIndex];
     tutorialPanel.hidden = false;
@@ -826,9 +856,12 @@
       return "incorrect";
     }
 
+    const sequencePosition = sequenceProgress;
     playerBellInputs.push(bellId);
     sequenceProgress = playerBellInputs.length;
+    awardCorrectBellStrike(sequencePosition);
     if (sequenceProgress === CORRECT_BELL_SEQUENCE.length) {
+      awardSequenceCompletionBonus();
       puzzleSolved = true;
       ACOUSTIC_GATE.state = "opening";
       ACOUSTIC_GATE.openProgress = 0;
