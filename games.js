@@ -81,6 +81,7 @@
   const playerBellInputs = [];
   let sequenceProgress = 0;
   let puzzleSolved = false;
+  let completionRewardGranted = false;
   let puzzleFeedbackTimer = 0;
   const puzzlePanel = document.getElementById("bell-puzzle");
   const puzzleCount = document.getElementById("puzzle-count");
@@ -459,7 +460,7 @@
     }
   }
 
-  function playBellTone(frequency) {
+  function playBellNotes(frequencies, fundamentalVolume, harmonicVolume, duration) {
     const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextConstructor) {
       console.error("Web Audio is unavailable; bell tones cannot be played.");
@@ -486,21 +487,29 @@
         stopBellVoice(currentVoices[0], startTime);
       }
 
+      const partials = [];
+      for (const frequency of frequencies) {
+        partials.push(
+          [frequency, fundamentalVolume],
+          [frequency * 2.76, harmonicVolume]
+        );
+      }
+
       const voiceGain = audioContext.createGain();
       voiceGain.gain.setValueAtTime(1, startTime);
       voiceGain.connect(masterGain);
       const oscillators = [];
-      const voice = { gain: voiceGain, oscillators, remaining: 2, stopping: false };
+      const voice = { gain: voiceGain, oscillators, remaining: partials.length, stopping: false };
       activeBellVoices.push(voice);
 
-      for (const [partialFrequency, volume] of [[frequency, 0.13], [frequency * 2.76, 0.035]]) {
+      for (const [partialFrequency, volume] of partials) {
         const oscillator = audioContext.createOscillator();
         const gain = audioContext.createGain();
         oscillator.type = "sine";
         oscillator.frequency.setValueAtTime(partialFrequency, startTime);
         gain.gain.setValueAtTime(0.0001, startTime);
         gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 1.35);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration - 0.05);
         oscillator.connect(gain);
         gain.connect(voiceGain);
         oscillator.onended = () => {
@@ -514,7 +523,7 @@
         };
         oscillators.push(oscillator);
         oscillator.start(startTime);
-        oscillator.stop(startTime + 1.4);
+        oscillator.stop(startTime + duration);
       }
     };
 
@@ -525,6 +534,14 @@
     } else {
       startTone();
     }
+  }
+
+  function playBellTone(frequency) {
+    playBellNotes([frequency], 0.13, 0.035, 1.4);
+  }
+
+  function playPuzzleCompletionChord() {
+    playBellNotes(bells.map((bell) => bell.frequency), 0.055, 0.015, 2.1);
   }
 
   function strikeNearbyBell() {
@@ -556,8 +573,10 @@
       };
     }));
     bell.state = "ringing";
-    recordBellInput(bell.id);
-    playBellTone(bell.frequency);
+    const completedPuzzle = recordBellInput(bell.id);
+    if (!completedPuzzle) {
+      playBellTone(bell.frequency);
+    }
     return true;
   }
 
@@ -571,8 +590,8 @@
   }
 
   function recordBellInput(bellId) {
-    if (puzzleSolved) {
-      return;
+    if (puzzleSolved || completionRewardGranted) {
+      return false;
     }
 
     const expectedBell = CORRECT_BELL_SEQUENCE[sequenceProgress];
@@ -581,20 +600,25 @@
       sequenceProgress = 0;
       puzzleFeedbackTimer = 1.2;
       updatePuzzlePanel(`Wrong bell ${bellId} - sequence reset`, "error");
-      return;
+      return false;
     }
 
     playerBellInputs.push(bellId);
     sequenceProgress = playerBellInputs.length;
     if (sequenceProgress === CORRECT_BELL_SEQUENCE.length) {
       puzzleSolved = true;
-      puzzleFeedbackTimer = 0;
-      updatePuzzlePanel("Tune complete!", "solved");
-      return;
+      if (!completionRewardGranted) {
+        completionRewardGranted = true;
+        puzzleFeedbackTimer = 0;
+        updatePuzzlePanel("Tune complete!", "solved");
+        playPuzzleCompletionChord();
+      }
+      return true;
     }
 
     puzzleFeedbackTimer = 0.9;
     updatePuzzlePanel(`Bell ${bellId} accepted`, "progress");
+    return false;
   }
 
   function updatePuzzle(deltaSeconds) {
