@@ -58,9 +58,24 @@
     size: 1 + (index % 3) * 0.45
   }));
   const bells = [
-    { id: "A", frequency: 440, x: 256, y: 395, zone: { x: 184, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0, cooldownTimer: 0 },
-    { id: "B", frequency: 523.25, x: 640, y: 395, zone: { x: 568, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0, cooldownTimer: 0 },
-    { id: "C", frequency: 659.25, x: 1024, y: 395, zone: { x: 952, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0, cooldownTimer: 0 }
+    {
+      id: "A", frequency: 440, x: 256, y: 395,
+      zone: { x: 184, y: 310, width: 144, height: 175 },
+      state: "idle", ringTimer: 0, cooldownTimer: 0,
+      swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
+    },
+    {
+      id: "B", frequency: 523.25, x: 640, y: 395,
+      zone: { x: 568, y: 310, width: 144, height: 175 },
+      state: "idle", ringTimer: 0, cooldownTimer: 0,
+      swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
+    },
+    {
+      id: "C", frequency: 659.25, x: 1024, y: 395,
+      zone: { x: 952, y: 310, width: 144, height: 175 },
+      state: "idle", ringTimer: 0, cooldownTimer: 0,
+      swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
+    }
   ];
   let audioContext;
   let masterGain;
@@ -514,8 +529,24 @@
     if (bell.x !== player.x) {
       player.facing = bell.x > player.x ? 1 : -1;
     }
-    bell.ringTimer = 0.45;
+    bell.ringTimer = 1.35;
     bell.cooldownTimer = 0.65;
+    bell.swingElapsed = 0;
+    bell.vibrationTimer = 0.3;
+    bell.waveTimer = 0.85;
+    bell.particles.push(...Array.from({ length: 10 }, (_, index) => {
+      const angle = (Math.PI * 2 * index) / 10;
+      const speed = 34 + (index % 4) * 11;
+      return {
+        x: bell.x,
+        y: bell.y + 12,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 16,
+        life: 0.62,
+        maxLife: 0.62,
+        size: 1.5 + (index % 3) * 0.6
+      };
+    }));
     bell.state = "ringing";
     playBellTone(bell.frequency);
     return true;
@@ -533,6 +564,18 @@
     for (const bell of bells) {
       bell.ringTimer = Math.max(0, bell.ringTimer - deltaSeconds);
       bell.cooldownTimer = Math.max(0, bell.cooldownTimer - deltaSeconds);
+      bell.vibrationTimer = Math.max(0, bell.vibrationTimer - deltaSeconds);
+      bell.waveTimer = Math.max(0, bell.waveTimer - deltaSeconds);
+      if (bell.ringTimer > 0) {
+        bell.swingElapsed += deltaSeconds;
+      }
+      for (const particle of bell.particles) {
+        particle.x += particle.vx * deltaSeconds;
+        particle.y += particle.vy * deltaSeconds;
+        particle.vy += 68 * deltaSeconds;
+        particle.life -= deltaSeconds;
+      }
+      bell.particles = bell.particles.filter((particle) => particle.life > 0);
       const nearby = rectanglesOverlap(playerBounds, bell.zone);
       if (nearby && player.nearbyBellId === null) {
         player.nearbyBellId = bell.id;
@@ -549,30 +592,36 @@
     for (const bell of bells) {
       const ringing = bell.state === "ringing";
       const nearby = bell.state === "nearby" || bell.state === "cooldown";
-      const swing = ringing ? Math.sin(time / 34 + bell.x) * 0.055 : 0;
-      const glow = ctx.createRadialGradient(bell.x, bell.y, 3, bell.x, bell.y, 75);
+      const swing = ringing
+        ? Math.sin(bell.swingElapsed * 18) * 0.18 * Math.exp(-3.2 * bell.swingElapsed)
+        : 0;
+      const vibration = bell.vibrationTimer > 0
+        ? Math.sin(time * 0.11 + bell.x) * 1.6 * (bell.vibrationTimer / 0.3)
+        : 0;
+      const drawX = bell.x + vibration;
+      const glow = ctx.createRadialGradient(drawX, bell.y + 3, 3, drawX, bell.y + 3, 75);
       glow.addColorStop(0, ringing ? "rgba(255, 197, 86, 0.42)" : "rgba(255, 174, 76, 0.12)");
       glow.addColorStop(1, "rgba(255, 145, 46, 0)");
-      rect(bell.x - 75, bell.y - 72, 150, 150, glow);
+      rect(drawX - 75, bell.y - 72, 150, 150, glow);
       strokeLine([[bell.x, 130], [bell.x, bell.y - 30]], "#777364", 3);
       rect(bell.x - 8, bell.y - 34, 16, 7, "#756b54");
 
       ctx.save();
-      ctx.translate(bell.x, bell.y);
+      ctx.translate(drawX, bell.y - 23);
       ctx.rotate(swing);
       const metal = ctx.createLinearGradient(-30, -20, 30, 20);
       metal.addColorStop(0, ringing ? "#f5c46b" : "#84775a");
       metal.addColorStop(0.45, ringing ? "#b97736" : "#514d40");
       metal.addColorStop(1, ringing ? "#ffe09a" : "#a18a5e");
       ctx.beginPath();
-      ctx.moveTo(-14, -23);
-      ctx.lineTo(14, -23);
-      ctx.lineTo(16, -8);
-      ctx.quadraticCurveTo(20, 5, 28, 20);
-      ctx.lineTo(29, 24);
-      ctx.lineTo(-29, 24);
-      ctx.lineTo(-28, 20);
-      ctx.quadraticCurveTo(-20, 5, -16, -8);
+      ctx.moveTo(-14, 0);
+      ctx.lineTo(14, 0);
+      ctx.lineTo(16, 15);
+      ctx.quadraticCurveTo(20, 28, 28, 43);
+      ctx.lineTo(29, 47);
+      ctx.lineTo(-29, 47);
+      ctx.lineTo(-28, 43);
+      ctx.quadraticCurveTo(-20, 28, -16, 15);
       ctx.closePath();
       ctx.fillStyle = metal;
       ctx.fill();
@@ -580,11 +629,11 @@
       ctx.strokeStyle = ringing ? "#ffe39b" : "#c2a66f";
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(0, 23, 29, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 46, 29, 5, 0, 0, Math.PI * 2);
       ctx.fillStyle = ringing ? "#e6a84d" : "#8b7954";
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(0, 29, 4, 0, Math.PI * 2);
+      ctx.arc(0, 52, 4, 0, Math.PI * 2);
       ctx.fillStyle = "#d4bd80";
       ctx.fill();
       ctx.restore();
@@ -602,13 +651,40 @@
           bell.y + 43
         );
       }
-      if (ringing) {
-        ctx.strokeStyle = `rgba(255, 211, 121, ${Math.min(1, bell.ringTimer)})`;
+
+      if (bell.waveTimer > 0) {
+        const progress = 1 - bell.waveTimer / 0.85;
+        const radius = 25 + progress * 56;
+        ctx.strokeStyle = `rgba(255, 218, 147, ${(1 - progress) * 0.8})`;
         ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(bell.x - 19, bell.y - 2, 36, -0.85, 0.85);
-        ctx.arc(bell.x + 19, bell.y - 2, 36, Math.PI - 0.85, Math.PI + 0.85);
-        ctx.stroke();
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(
+            bell.x + side * 16,
+            bell.y + 2,
+            radius,
+            side < 0 ? -0.95 : Math.PI - 0.95,
+            side < 0 ? 0.95 : Math.PI + 0.95
+          );
+          ctx.stroke();
+        }
+      }
+
+      if (bell.particles.length > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (const particle of bell.particles) {
+          ctx.globalAlpha = particle.life / particle.maxLife;
+          ctx.beginPath();
+          ctx.arc(particle.x, particle.y, particle.size + 2.5, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 126, 40, 0.32)";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+          ctx.fillStyle = "#ffe09a";
+          ctx.fill();
+        }
+        ctx.restore();
       }
     }
   }
