@@ -102,6 +102,55 @@ canvas {
   color: #695b4a;
 }
 
+.audio-controls {
+  position: absolute;
+  top: 56px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid rgba(176, 150, 106, 0.35);
+  border-radius: 4px;
+  background: rgba(9, 12, 13, 0.78);
+  color: #b7a688;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.audio-controls button {
+  min-width: 46px;
+  padding: 4px 6px;
+  border: 1px solid #756348;
+  border-radius: 3px;
+  background: #252522;
+  color: #e4c78e;
+  font: inherit;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.audio-controls button:hover {
+  border-color: #e6a14e;
+  color: #fff0c4;
+}
+
+.audio-controls input {
+  width: clamp(68px, 8vw, 100px);
+  height: 14px;
+  margin: 0;
+  accent-color: #e58b3f;
+  cursor: pointer;
+}
+
+.audio-controls output {
+  min-width: 30px;
+  color: #e5c27e;
+  text-align: right;
+  letter-spacing: normal;
+}
+
 @media (max-aspect-ratio: 16 / 9) {
   .scene {
     width: 100vw;

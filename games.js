@@ -63,6 +63,14 @@
     { id: "C", frequency: 659.25, x: 1024, y: 395, zone: { x: 952, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0, cooldownTimer: 0 }
   ];
   let audioContext;
+  let masterGain;
+  let bellVolume = 0.45;
+  let bellAudioMuted = false;
+  const activeBellVoices = [];
+  const MAX_ACTIVE_BELL_VOICES = 2;
+  const muteButton = document.getElementById("bell-mute");
+  const volumeSlider = document.getElementById("bell-volume");
+  const volumeOutput = document.getElementById("bell-volume-value");
   const player = {
     x: WIDTH / 2,
     y: PLAYER_GROUND_Y - PLAYER_HEIGHT,
@@ -94,6 +102,10 @@
     }
     if ((event.code === "KeyJ" || event.code === "KeyX") && !event.repeat) {
       performStrike();
+    }
+    if (event.code === "KeyM" && !event.repeat) {
+      event.preventDefault();
+      toggleBellMute();
     }
   });
 
@@ -135,6 +147,12 @@
   });
 
   canvas.addEventListener("click", strikeNearbyBell);
+  muteButton.addEventListener("click", toggleBellMute);
+  volumeSlider.addEventListener("input", () => {
+    bellVolume = Number(volumeSlider.value);
+    updateBellAudioOutput();
+  });
+  updateBellAudioControls();
 
   function rect(x, y, width, height, color) {
     ctx.fillStyle = color;
@@ -382,6 +400,42 @@
     }
   }
 
+  function updateBellAudioControls() {
+    muteButton.textContent = bellAudioMuted ? "UNMUTE (M)" : "MUTE (M)";
+    muteButton.setAttribute("aria-pressed", String(bellAudioMuted));
+    volumeOutput.textContent = `${Math.round(bellVolume * 100)}%`;
+  }
+
+  function updateBellAudioOutput() {
+    if (masterGain && audioContext) {
+      masterGain.gain.setTargetAtTime(
+        bellAudioMuted ? 0 : bellVolume,
+        audioContext.currentTime,
+        0.025
+      );
+    }
+    updateBellAudioControls();
+  }
+
+  function toggleBellMute() {
+    bellAudioMuted = !bellAudioMuted;
+    updateBellAudioOutput();
+  }
+
+  function stopBellVoice(voice, time) {
+    if (voice.stopping) {
+      return;
+    }
+
+    voice.stopping = true;
+    voice.gain.gain.cancelScheduledValues(time);
+    voice.gain.gain.setValueAtTime(voice.gain.gain.value, time);
+    voice.gain.gain.linearRampToValueAtTime(0.0001, time + 0.05);
+    for (const oscillator of voice.oscillators) {
+      oscillator.stop(time + 0.06);
+    }
+  }
+
   function playBellTone(frequency) {
     const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextConstructor) {
@@ -391,11 +445,32 @@
 
     if (!audioContext) {
       audioContext = new AudioContextConstructor();
+      masterGain = audioContext.createGain();
+      masterGain.gain.value = bellAudioMuted ? 0 : bellVolume;
+      masterGain.connect(audioContext.destination);
     }
 
     const startTone = () => {
       const startTime = audioContext.currentTime;
-      for (const [partialFrequency, volume] of [[frequency, 0.16], [frequency * 2.76, 0.045]]) {
+      for (let index = activeBellVoices.length - 1; index >= 0; index -= 1) {
+        if (activeBellVoices[index].remaining === 0) {
+          activeBellVoices.splice(index, 1);
+        }
+      }
+
+      const currentVoices = activeBellVoices.filter((voice) => !voice.stopping);
+      if (currentVoices.length >= MAX_ACTIVE_BELL_VOICES) {
+        stopBellVoice(currentVoices[0], startTime);
+      }
+
+      const voiceGain = audioContext.createGain();
+      voiceGain.gain.setValueAtTime(1, startTime);
+      voiceGain.connect(masterGain);
+      const oscillators = [];
+      const voice = { gain: voiceGain, oscillators, remaining: 2, stopping: false };
+      activeBellVoices.push(voice);
+
+      for (const [partialFrequency, volume] of [[frequency, 0.13], [frequency * 2.76, 0.035]]) {
         const oscillator = audioContext.createOscillator();
         const gain = audioContext.createGain();
         oscillator.type = "sine";
@@ -404,7 +479,17 @@
         gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.015);
         gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 1.35);
         oscillator.connect(gain);
-        gain.connect(audioContext.destination);
+        gain.connect(voiceGain);
+        oscillator.onended = () => {
+          voice.remaining -= 1;
+          if (voice.remaining === 0) {
+            const voiceIndex = activeBellVoices.indexOf(voice);
+            if (voiceIndex !== -1) {
+              activeBellVoices.splice(voiceIndex, 1);
+            }
+          }
+        };
+        oscillators.push(oscillator);
         oscillator.start(startTime);
         oscillator.stop(startTime + 1.4);
       }

@@ -33,6 +33,12 @@
         <span class="caption-divider">/</span>
         <span>LOWER SMELTING HALL</span>
       </div>
+      <div class="audio-controls" role="group" aria-label="Bell audio settings">
+        <button id="bell-mute" type="button" aria-pressed="false">MUTE (M)</button>
+        <label for="bell-volume">VOL</label>
+        <input id="bell-volume" type="range" min="0" max="1" step="0.01" value="0.45" aria-label="Bell volume">
+        <output id="bell-volume-value" for="bell-volume">45%</output>
+      </div>
     </main>
     <script src="games.js"></script>
   </body>
