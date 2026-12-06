@@ -39,6 +39,14 @@
         <input id="bell-volume" type="range" min="0" max="1" step="0.01" value="0.45" aria-label="Bell volume">
         <output id="bell-volume-value" for="bell-volume">45%</output>
       </div>
+      <section id="bell-puzzle" class="puzzle-panel" aria-live="polite" aria-atomic="true">
+        <p class="puzzle-title">FOUNDRY CHIME</p>
+        <p class="puzzle-sequence">A <span>→</span> C <span>→</span> B</p>
+        <p class="puzzle-status">
+          <strong id="puzzle-count">0 / 3</strong>
+          <span id="puzzle-message">Ring the bells in order</span>
+        </p>
+      </section>
     </main>
     <script src="games.js"></script>
   </body>

@@ -151,6 +151,79 @@ canvas {
   letter-spacing: normal;
 }
 
+.puzzle-panel {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  min-width: 218px;
+  padding: 7px 12px 8px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(184, 154, 102, 0.55);
+  border-radius: 4px;
+  background: rgba(10, 13, 14, 0.86);
+  color: #c4b391;
+  text-align: center;
+  pointer-events: none;
+}
+
+.puzzle-panel p {
+  margin: 0;
+}
+
+.puzzle-title {
+  color: #9c8b6d;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+}
+
+.puzzle-panel .puzzle-sequence {
+  margin: 2px 0;
+  color: #f0d496;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+.puzzle-sequence span {
+  color: #8d7550;
+  font-size: 12px;
+}
+
+.puzzle-status {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  font-size: 9px;
+}
+
+.puzzle-status strong {
+  color: #e2b767;
+}
+
+.puzzle-panel.is-error {
+  border-color: #b94d35;
+}
+
+.puzzle-panel.is-error #puzzle-message {
+  color: #ff9a76;
+}
+
+.puzzle-panel.is-progress {
+  border-color: #b89a56;
+}
+
+.puzzle-panel.is-solved {
+  border-color: #86a96c;
+  box-shadow: 0 0 18px rgba(131, 177, 103, 0.25);
+}
+
+.puzzle-panel.is-solved .puzzle-sequence,
+.puzzle-panel.is-solved .puzzle-status strong,
+.puzzle-panel.is-solved #puzzle-message {
+  color: #c4ed9e;
+}
+
 @media (max-aspect-ratio: 16 / 9) {
   .scene {
     width: 100vw;

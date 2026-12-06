@@ -77,6 +77,14 @@
       swingElapsed: 0, vibrationTimer: 0, waveTimer: 0, particles: []
     }
   ];
+  const CORRECT_BELL_SEQUENCE = ["A", "C", "B"];
+  const playerBellInputs = [];
+  let sequenceProgress = 0;
+  let puzzleSolved = false;
+  let puzzleFeedbackTimer = 0;
+  const puzzlePanel = document.getElementById("bell-puzzle");
+  const puzzleCount = document.getElementById("puzzle-count");
+  const puzzleMessage = document.getElementById("puzzle-message");
   let audioContext;
   let masterGain;
   let bellVolume = 0.45;
@@ -548,8 +556,56 @@
       };
     }));
     bell.state = "ringing";
+    recordBellInput(bell.id);
     playBellTone(bell.frequency);
     return true;
+  }
+
+  function updatePuzzlePanel(message, state) {
+    puzzleCount.textContent = `${sequenceProgress} / ${CORRECT_BELL_SEQUENCE.length}`;
+    puzzleMessage.textContent = message;
+    puzzlePanel.classList.remove("is-error", "is-progress", "is-solved");
+    if (state) {
+      puzzlePanel.classList.add(`is-${state}`);
+    }
+  }
+
+  function recordBellInput(bellId) {
+    if (puzzleSolved) {
+      return;
+    }
+
+    const expectedBell = CORRECT_BELL_SEQUENCE[sequenceProgress];
+    if (bellId !== expectedBell) {
+      playerBellInputs.length = 0;
+      sequenceProgress = 0;
+      puzzleFeedbackTimer = 1.2;
+      updatePuzzlePanel(`Wrong bell ${bellId} - sequence reset`, "error");
+      return;
+    }
+
+    playerBellInputs.push(bellId);
+    sequenceProgress = playerBellInputs.length;
+    if (sequenceProgress === CORRECT_BELL_SEQUENCE.length) {
+      puzzleSolved = true;
+      puzzleFeedbackTimer = 0;
+      updatePuzzlePanel("Tune complete!", "solved");
+      return;
+    }
+
+    puzzleFeedbackTimer = 0.9;
+    updatePuzzlePanel(`Bell ${bellId} accepted`, "progress");
+  }
+
+  function updatePuzzle(deltaSeconds) {
+    if (puzzleSolved || puzzleFeedbackTimer <= 0) {
+      return;
+    }
+
+    puzzleFeedbackTimer = Math.max(0, puzzleFeedbackTimer - deltaSeconds);
+    if (puzzleFeedbackTimer === 0) {
+      updatePuzzlePanel("Ring the bells in order", "");
+    }
   }
 
   function performStrike() {
@@ -1176,6 +1232,7 @@
     lastTime = timestamp;
     updatePlayer(deltaSeconds);
     updateBells(deltaSeconds);
+    updatePuzzle(deltaSeconds);
 
     drawBackground(timestamp);
     drawPipesAndGauges(timestamp);
