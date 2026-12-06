@@ -544,6 +544,10 @@
     playBellNotes(bells.map((bell) => bell.frequency), 0.055, 0.015, 2.1);
   }
 
+  function playPuzzleErrorTone() {
+    playBellNotes([196], 0.035, 0.008, 0.3);
+  }
+
   function strikeNearbyBell() {
     const bell = bells.find((candidate) => candidate.id === player.nearbyBellId);
     if (!bell || bell.cooldownTimer > 0) {
@@ -573,25 +577,33 @@
       };
     }));
     bell.state = "ringing";
-    const completedPuzzle = recordBellInput(bell.id);
-    if (!completedPuzzle) {
+    const puzzleResult = recordBellInput(bell.id);
+    if (puzzleResult !== "completed") {
       playBellTone(bell.frequency);
+    }
+    if (puzzleResult === "incorrect") {
+      playPuzzleErrorTone();
     }
     return true;
   }
 
-  function updatePuzzlePanel(message, state) {
+  function updatePuzzlePanel(message, state, flashError = false) {
     puzzleCount.textContent = `${sequenceProgress} / ${CORRECT_BELL_SEQUENCE.length}`;
     puzzleMessage.textContent = message;
     puzzlePanel.classList.remove("is-error", "is-progress", "is-solved");
+    puzzlePanel.classList.remove("is-error-flash");
     if (state) {
       puzzlePanel.classList.add(`is-${state}`);
+    }
+    if (flashError) {
+      void puzzlePanel.offsetWidth;
+      puzzlePanel.classList.add("is-error-flash");
     }
   }
 
   function recordBellInput(bellId) {
     if (puzzleSolved || completionRewardGranted) {
-      return false;
+      return "ignored";
     }
 
     const expectedBell = CORRECT_BELL_SEQUENCE[sequenceProgress];
@@ -599,8 +611,8 @@
       playerBellInputs.length = 0;
       sequenceProgress = 0;
       puzzleFeedbackTimer = 1.2;
-      updatePuzzlePanel(`Wrong bell ${bellId} - sequence reset`, "error");
-      return false;
+      updatePuzzlePanel(`Wrong bell ${bellId} - sequence reset. Try again.`, "error", true);
+      return "incorrect";
     }
 
     playerBellInputs.push(bellId);
@@ -613,12 +625,12 @@
         updatePuzzlePanel("Tune complete!", "solved");
         playPuzzleCompletionChord();
       }
-      return true;
+      return "completed";
     }
 
     puzzleFeedbackTimer = 0.9;
     updatePuzzlePanel(`Bell ${bellId} accepted`, "progress");
-    return false;
+    return "progress";
   }
 
   function updatePuzzle(deltaSeconds) {
