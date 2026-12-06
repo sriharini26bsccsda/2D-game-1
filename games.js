@@ -11,7 +11,7 @@
   const GRAVITY = 1450;
   const JUMP_SPEED = 520;
   const MAX_RUN_SPEED = 220;
-  const PLAYER_PLATFORMS = [
+  const PLATFORMS = [
     { x: 0, y: PLAYER_GROUND_Y, width: WIDTH, height: HEIGHT - PLAYER_GROUND_Y },
     { x: 106, y: 489, width: 300, height: 8, oneWay: true },
     { x: 490, y: 489, width: 300, height: 8, oneWay: true },
@@ -31,6 +31,7 @@
     vy: 0,
     facing: 1,
     state: "idle",
+    motionState: "grounded",
     onGround: true,
     jumpRequested: false,
     animationTime: 0,
@@ -341,6 +342,20 @@
     for (let x = 18; x < WIDTH; x += 38) {
       path([[x, 493], [x + 19, 493], [x + 15, 501], [x - 4, 501]], "#4d4b43");
     }
+    for (const platform of PLATFORMS) {
+      if (!platform.oneWay) {
+        continue;
+      }
+      rect(platform.x, platform.y - 2, platform.width, 3, "#a09472");
+      rect(platform.x, platform.y + 1, platform.width, 6, "#55534a");
+      rect(platform.x, platform.y + 7, platform.width, 3, "#202422");
+      for (const boltX of [platform.x + 7, platform.x + platform.width - 7]) {
+        ctx.beginPath();
+        ctx.arc(boltX, platform.y + 2, 1.8, 0, Math.PI * 2);
+        ctx.fillStyle = "#d0b77b";
+        ctx.fill();
+      }
+    }
     for (const x of [22, 295, 626, 947, 1253]) {
       path([[x, 516], [x + 22, 516], [x + 9, 650], [x - 8, 650]], "#272a28");
       rect(x - 10, 514, 36, 7, "#5b5548");
@@ -484,6 +499,85 @@
     rect(0, 0, WIDTH, 175, topShade);
   }
 
+  function getPlayerBounds(x = player.x, y = player.y) {
+    return {
+      x: x - PLAYER_WIDTH / 2,
+      y,
+      width: PLAYER_WIDTH,
+      height: PLAYER_HEIGHT
+    };
+  }
+
+  function rectanglesOverlap(first, second) {
+    return first.x < second.x + second.width &&
+      first.x + first.width > second.x &&
+      first.y < second.y + second.height &&
+      first.y + first.height > second.y;
+  }
+
+  function resolveHorizontalCollisions(movement) {
+    const previousX = player.x;
+    player.x = Math.max(
+      PLAYER_WIDTH / 2,
+      Math.min(WIDTH - PLAYER_WIDTH / 2, player.x + movement)
+    );
+
+    for (const platform of PLATFORMS) {
+      if (platform.oneWay || !rectanglesOverlap(getPlayerBounds(), platform)) {
+        continue;
+      }
+
+      if (movement > 0) {
+        player.x = platform.x - PLAYER_WIDTH / 2;
+        player.vx = 0;
+      } else if (movement < 0) {
+        player.x = platform.x + platform.width + PLAYER_WIDTH / 2;
+        player.vx = 0;
+      } else {
+        player.x = previousX;
+      }
+    }
+
+    if (player.x === PLAYER_WIDTH / 2 && player.vx < 0) {
+      player.vx = 0;
+    } else if (player.x === WIDTH - PLAYER_WIDTH / 2 && player.vx > 0) {
+      player.vx = 0;
+    }
+  }
+
+  function resolveVerticalCollisions(previousY) {
+    const previousBounds = getPlayerBounds(player.x, previousY);
+    const currentBounds = getPlayerBounds();
+    player.onGround = false;
+
+    for (const platform of PLATFORMS) {
+      if (
+        currentBounds.x >= platform.x + platform.width ||
+        currentBounds.x + currentBounds.width <= platform.x
+      ) {
+        continue;
+      }
+
+      const previousBottom = previousBounds.y + previousBounds.height;
+      const currentBottom = currentBounds.y + currentBounds.height;
+      if (player.vy >= 0 && previousBottom <= platform.y && currentBottom >= platform.y) {
+        player.y = platform.y - PLAYER_HEIGHT;
+        player.vy = 0;
+        player.onGround = true;
+        currentBounds.y = player.y;
+      } else if (
+        !platform.oneWay &&
+        player.vy < 0 &&
+        previousBounds.y >= platform.y + platform.height &&
+        currentBounds.y <= platform.y + platform.height
+      ) {
+        player.y = platform.y + platform.height;
+        player.vy = 0;
+        currentBounds.y = player.y;
+      }
+    }
+  }
+
   function updatePlayer(deltaSeconds) {
     const movingLeft = pressedKeys.has("ArrowLeft") || pressedKeys.has("KeyA");
     const movingRight = pressedKeys.has("ArrowRight") || pressedKeys.has("KeyD");
@@ -510,77 +604,29 @@
     }
     player.jumpRequested = false;
 
-    player.x += player.vx * deltaSeconds;
-    player.x = Math.max(PLAYER_WIDTH / 2, Math.min(WIDTH - PLAYER_WIDTH / 2, player.x));
-    for (const platform of PLAYER_PLATFORMS) {
-      const overlapsVertically =
-        player.y < platform.y + platform.height &&
-        player.y + PLAYER_HEIGHT > platform.y;
-      const overlapsHorizontally =
-        player.x + PLAYER_WIDTH / 2 > platform.x &&
-        player.x - PLAYER_WIDTH / 2 < platform.x + platform.width;
-      if (!platform.oneWay && overlapsVertically && overlapsHorizontally) {
-        if (player.vx > 0) {
-          player.x = platform.x - PLAYER_WIDTH / 2;
-          player.vx = 0;
-        } else if (player.vx < 0) {
-          player.x = platform.x + platform.width + PLAYER_WIDTH / 2;
-          player.vx = 0;
-        }
-      }
-    }
-
-    if (player.x === PLAYER_WIDTH / 2 && player.vx < 0) {
-      player.vx = 0;
-    } else if (player.x === WIDTH - PLAYER_WIDTH / 2 && player.vx > 0) {
-      player.vx = 0;
-    }
+    resolveHorizontalCollisions(player.vx * deltaSeconds);
 
     const previousY = player.y;
     if (!player.onGround) {
       player.vy = Math.min(player.vy + GRAVITY * deltaSeconds, 900);
       player.y += player.vy * deltaSeconds;
     }
-
-    player.onGround = false;
-    for (const platform of PLAYER_PLATFORMS) {
-      const overlapsHorizontally =
-        player.x + PLAYER_WIDTH / 2 > platform.x &&
-        player.x - PLAYER_WIDTH / 2 < platform.x + platform.width;
-      if (!overlapsHorizontally) {
-        continue;
-      }
-
-      const previousBottom = previousY + PLAYER_HEIGHT;
-      const currentBottom = player.y + PLAYER_HEIGHT;
-      if (player.vy >= 0 && previousBottom <= platform.y && currentBottom >= platform.y) {
-        player.y = platform.y - PLAYER_HEIGHT;
-        player.vy = 0;
-        player.onGround = true;
-      } else if (
-        !platform.oneWay &&
-        player.vy < 0 &&
-        previousY >= platform.y + platform.height &&
-        player.y <= platform.y + platform.height
-      ) {
-        player.y = platform.y + platform.height;
-        player.vy = 0;
-      }
-    }
+    resolveVerticalCollisions(previousY);
 
     player.strikeTimer = Math.max(0, player.strikeTimer - deltaSeconds);
+    player.motionState = player.onGround ? "grounded" : "airborne";
     player.state = player.strikeTimer > 0
       ? "striking"
-      : !player.onGround
-        ? "jumping"
-        : Math.abs(player.vx) > 8 ? "walking" : "idle";
+      : player.onGround
+        ? Math.abs(player.vx) > 8 ? "walking" : "idle"
+        : player.vy < 0 ? "jumping" : "falling";
     player.animationTime += deltaSeconds;
   }
 
   function drawPlayer() {
     const walking = player.state === "walking";
     const striking = player.state === "striking";
-    const jumping = player.state === "jumping";
+    const jumping = player.motionState === "airborne";
     const walkCycle = Math.sin(player.animationTime * 13);
     const idleBob = player.state === "idle" ? Math.sin(player.animationTime * 3.2) * 0.7 : 0;
     const left = player.x - PLAYER_WIDTH / 2;
