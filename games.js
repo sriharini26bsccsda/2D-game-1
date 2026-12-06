@@ -299,9 +299,9 @@
   ];
   const LEVEL_TWO_BELL_LAYOUT = [
     { id: "A", x: 210, y: 500, mountY: 438, zoneY: 450, zoneHeight: 110 },
-    { id: "B", x: 570, y: 412, mountY: 350, zoneY: 360, zoneHeight: 110 },
+    { id: "B", x: 570, y: 500, mountY: 438, zoneY: 450, zoneHeight: 110 },
     { id: "C", x: 900, y: 282, mountY: 220, zoneY: 230, zoneHeight: 110 },
-    { id: "D", x: 1050, y: 412, mountY: 350, zoneY: 360, zoneHeight: 110 }
+    { id: "D", x: 1050, y: 282, mountY: 220, zoneY: 230, zoneHeight: 110 }
   ];
   const LEVEL_TWO_VENT_LAYOUT = [
     { x: 150, y: 232 },
@@ -516,21 +516,29 @@
   ];
   let CORRECT_BELL_SEQUENCE = ["A", "C", "B"];
   const UPPER_BELL_SEQUENCE = ["D", "F", "E"];
-  const LEVEL_TWO_BELL_SEQUENCES = [["A", "B"], ["B", "C"], ["C", "D"]];
-  const LEVEL_TWO_BELL_SEQUENCE = LEVEL_TWO_BELL_SEQUENCES[0];
-  const levelTwoPuzzles = LEVEL_TWO_BELL_SEQUENCES.map((sequence, index) => ({
-    id: String(index + 1),
-    sequence: sequence.slice(),
-    inputs: [],
-    progress: 0,
-    countdown: 0,
-    solved: false,
-    feedbackTimer: 0,
-    attempts: 0,
-    correctInputs: 0,
-    gate: LEVEL_TWO_GATES[index],
-    lever: levelTwoControlLevers[index]
-  }));
+  const LEVEL_TWO_BELL_SEQUENCES = [
+    { lower: ["A", "B"], upper: ["C", "D"] },
+    { lower: ["B", "A", "B"], upper: ["D", "C", "D"] },
+    { lower: ["A", "B", "A"], upper: ["C", "D", "C"] }
+  ];
+  const LEVEL_TWO_BELL_SEQUENCE = LEVEL_TWO_BELL_SEQUENCES[0].lower;
+  const levelTwoPuzzles = LEVEL_TWO_BELL_SEQUENCES.flatMap((sequences, gateIndex) =>
+    ["lower", "upper"].map((lane) => ({
+      id: `${gateIndex + 1}-${lane}`,
+      gateId: String(gateIndex + 1),
+      lane,
+      sequence: sequences[lane].slice(),
+      inputs: [],
+      progress: 0,
+      countdown: 0,
+      solved: false,
+      feedbackTimer: 0,
+      attempts: 0,
+      correctInputs: 0,
+      gate: LEVEL_TWO_GATES[gateIndex],
+      lever: levelTwoControlLevers[gateIndex]
+    }))
+  );
   const POINTS_PER_CORRECT_BELL = 100;
   const SEQUENCE_COMPLETION_BONUS = 500;
   const playerBellInputs = levelComplete ? CORRECT_BELL_SEQUENCE.slice() : [];
@@ -558,7 +566,10 @@
   for (const completedLevel of completedLevels) {
     const sequences = completedLevel === 1
       ? [["lower", CORRECT_BELL_SEQUENCE], ["upper", UPPER_BELL_SEQUENCE]]
-      : LEVEL_TWO_BELL_SEQUENCES.map((sequence, index) => [`gate-${index + 1}`, sequence]);
+      : LEVEL_TWO_BELL_SEQUENCES.flatMap((sequences, index) => [
+        [`gate-${index + 1}-lower`, sequences.lower],
+        [`gate-${index + 1}-upper`, sequences.upper]
+      ]);
     for (const [lane, sequence] of sequences) {
       scoredSequenceBonuses.add(`${completedLevel}:${lane}`);
       for (let position = 0; position < sequence.length; position += 1) {
@@ -619,6 +630,53 @@
   const thirdPuzzleSequenceLabel = document.getElementById("third-puzzle-sequence");
   const thirdPuzzleTimerOutput = document.getElementById("third-puzzle-timer");
   const thirdPuzzleStatus = document.getElementById("third-puzzle-status");
+  const fourthPuzzleStatus = document.getElementById("fourth-puzzle-status");
+  const fifthPuzzleStatus = document.getElementById("fifth-puzzle-status");
+  const sixthPuzzleStatus = document.getElementById("sixth-puzzle-status");
+  const levelTwoPuzzlePanels = [
+    {
+      sequence: puzzleSequence,
+      count: puzzleCount,
+      message: puzzleMessage,
+      timer: puzzleTimerOutput,
+      status: document.querySelector("#bell-puzzle .puzzle-status")
+    },
+    {
+      sequence: upperPuzzleSequenceLabel,
+      count: upperPuzzleCount,
+      message: upperPuzzleMessage,
+      timer: upperPuzzleTimerOutput,
+      status: upperPuzzleStatus
+    },
+    {
+      sequence: thirdPuzzleSequenceLabel,
+      count: thirdPuzzleCount,
+      message: thirdPuzzleMessage,
+      timer: thirdPuzzleTimerOutput,
+      status: thirdPuzzleStatus
+    },
+    {
+      sequence: document.getElementById("fourth-puzzle-sequence"),
+      count: document.getElementById("fourth-puzzle-count"),
+      message: document.getElementById("fourth-puzzle-message"),
+      timer: document.getElementById("fourth-puzzle-timer"),
+      status: fourthPuzzleStatus
+    },
+    {
+      sequence: document.getElementById("fifth-puzzle-sequence"),
+      count: document.getElementById("fifth-puzzle-count"),
+      message: document.getElementById("fifth-puzzle-message"),
+      timer: document.getElementById("fifth-puzzle-timer"),
+      status: fifthPuzzleStatus
+    },
+    {
+      sequence: document.getElementById("sixth-puzzle-sequence"),
+      count: document.getElementById("sixth-puzzle-count"),
+      message: document.getElementById("sixth-puzzle-message"),
+      timer: document.getElementById("sixth-puzzle-timer"),
+      status: sixthPuzzleStatus
+    }
+  ];
   const upperGateStatus = document.getElementById("upper-gate-status");
   const thirdGateStatus = document.getElementById("third-gate-status");
   const thirdGateRow = document.getElementById("third-gate-row");
@@ -1410,16 +1468,17 @@
     }
     if (gate.state !== previousState) {
       updateGateStatus();
-      const puzzle = levelTwoPuzzles[Number(gate.id) - 1];
-      updateLevelTwoPuzzlePanel(
-        puzzle,
-        gate.openProgress === 1
-          ? `Gate ${gate.id} open - its lever controls the door.`
-          : gate.unlocked
-            ? `Gate ${gate.id} unlocked - use its lever to open it.`
-            : `Gate ${gate.id} locked - play its bell sequence.`,
-        gate.unlocked ? "solved" : ""
-      );
+      for (const puzzle of levelTwoPuzzles.filter((target) => target.gate === gate)) {
+        updateLevelTwoPuzzlePanel(
+          puzzle,
+          gate.openProgress === 1
+            ? `Gate ${gate.id} open - both lanes complete.`
+            : gate.unlocked
+              ? `Gate ${gate.id} dual-lane chord complete - use its lever.`
+              : `Gate ${gate.id} locked - solve both lane chords.`,
+          gate.unlocked ? "solved" : ""
+        );
+      }
     }
   }
 
@@ -1547,7 +1606,9 @@
           playPuzzleErrorTone();
         } else if (result.status === "completed") {
           playPuzzleCompletionChord(result.puzzle.sequence);
-          playGateUnlockSound();
+          if (result.gateUnlocked) {
+            playGateUnlockSound();
+          }
           for (const sourceId of result.puzzle.sequence) {
             const sourceBell = bells.find((source) => source.id === sourceId);
             emitAcousticWave(sourceBell, "correct", result.puzzle.gate);
@@ -1762,14 +1823,18 @@
     puzzleAttempts = 0;
     correctBellInputs = 0;
     levelElapsedSeconds = 0;
-    puzzleSequence.textContent = CORRECT_BELL_SEQUENCE.join(" \u2192 ");
-    updatePuzzlePanel("Ring the bells in order", "");
+    puzzleSequence.textContent = currentLevel === 2
+      ? `GATE 1 LOWER: ${levelTwoPuzzles[0].sequence.join(" \u2192 ")}`
+      : CORRECT_BELL_SEQUENCE.join(" \u2192 ");
+    updatePuzzlePanel(
+      currentLevel === 2 ? "Ring the Gate 1 lower-lane bells in order" : "Ring the bells in order",
+      ""
+    );
     updateScoreDisplay();
   }
 
   function resetLevelTwoPuzzles() {
-    for (let index = 0; index < levelTwoPuzzles.length; index += 1) {
-      const puzzle = levelTwoPuzzles[index];
+    for (const puzzle of levelTwoPuzzles) {
       puzzle.inputs.length = 0;
       puzzle.progress = 0;
       puzzle.countdown = 0;
@@ -1777,7 +1842,9 @@
       puzzle.feedbackTimer = 0;
       puzzle.attempts = 0;
       puzzle.correctInputs = 0;
+    }
 
+    for (let index = 0; index < LEVEL_TWO_GATES.length; index += 1) {
       const gate = LEVEL_TWO_GATES[index];
       gate.state = "locked";
       gate.unlocked = false;
@@ -1791,12 +1858,13 @@
       lever.submerged = false;
     }
 
-    puzzleSequence.textContent = `GATE 1: ${levelTwoPuzzles[0].sequence.join(" \u2192 ")}`;
-    upperPuzzleSequenceLabel.textContent = `GATE 2: ${levelTwoPuzzles[1].sequence.join(" \u2192 ")}`;
-    thirdPuzzleSequenceLabel.textContent = `GATE 3: ${levelTwoPuzzles[2].sequence.join(" \u2192 ")}`;
-    updatePuzzlePanel("Ring the Gate 1 bells in order", "");
-    updateUpperPuzzlePanel("Ring the Gate 2 bells in order", "");
-    updateThirdPuzzlePanel("Ring the Gate 3 bells in order", "");
+    for (const puzzle of levelTwoPuzzles) {
+      updateLevelTwoPuzzlePanel(
+        puzzle,
+        `Ring the Gate ${puzzle.gateId} ${puzzle.lane}-lane bells in order`,
+        ""
+      );
+    }
     updateGateStatus();
   }
 
@@ -1883,6 +1951,9 @@
     }
     resetBellPuzzle(["A", "C", "B"]);
     upperPuzzleStatus.hidden = false;
+    fourthPuzzleStatus.hidden = true;
+    fifthPuzzleStatus.hidden = true;
+    sixthPuzzleStatus.hidden = true;
     upperPuzzleSequenceLabel.textContent = "UPPER D \u2192 F \u2192 E";
     thirdPuzzleStatus.hidden = true;
     thirdGateRow.hidden = true;
@@ -1976,10 +2047,10 @@
       "The Final Foundry Chamber: upper, middle, and lower platforms with four musical bells, three acoustic gates, control levers, molten slag, and rising water"
     );
     TUTORIAL_STEPS[0].text = "Walk with A / D or the arrow keys. Jump between the lower, middle, and upper platforms. Avoid molten channels as water rises below.";
-    TUTORIAL_STEPS[1].text = "Strike bells A-D with E, J, or X. Each gate has its own short chord sequence; press F beside its lever to operate that gate.";
-    TUTORIAL_STEPS[2].text = "Gate tunes: A \u2192 B, B \u2192 C, and C \u2192 D. Each countdown and gate is independent; a wrong note or timeout resets only that tune.";
-    TUTORIAL_STEPS[2].sequence = "GATE 1 A \u2192 B  |  GATE 2 B \u2192 C  |  GATE 3 C \u2192 D";
-    TUTORIAL_STEPS[3].text = "Solve each chord and use its matching lever to open the gate. Keep the final gate open, reach the right exit, and avoid the rising water.";
+    TUTORIAL_STEPS[1].text = "Strike lower bells A-B and upper bells C-D with E, J, or X. Each gate needs both lane sequences; press F beside its lever after both are complete.";
+    TUTORIAL_STEPS[2].text = "Each lane tracks its own strict sequence and timer. A wrong note during a sequence or a timeout resets only that lane; both lanes must finish to unlock a gate.";
+    TUTORIAL_STEPS[2].sequence = "G1: A \u2192 B / C \u2192 D  |  G2: B \u2192 A \u2192 B / D \u2192 C \u2192 D  |  G3: A \u2192 B \u2192 A / C \u2192 D \u2192 C";
+    TUTORIAL_STEPS[3].text = "After both lane chords are solved, use that gate's lever to animate it open. Open all three gates, keep the final gate open, and reach the right exit.";
 
     ACOUSTIC_GATE.state = "locked";
     ACOUSTIC_GATE.openProgress = 0;
@@ -1990,6 +2061,9 @@
     thirdPuzzleStatus.hidden = false;
     thirdGateRow.hidden = false;
     upperPuzzleStatus.hidden = false;
+    fourthPuzzleStatus.hidden = false;
+    fifthPuzzleStatus.hidden = false;
+    sixthPuzzleStatus.hidden = false;
     upperGateStatus.parentElement.hidden = false;
     gateOneLabel.textContent = "GATE 1";
     gateTwoLabel.textContent = "GATE 2";
@@ -2172,20 +2246,30 @@
   }
 
   function updateLevelTwoPuzzlePanel(puzzle, message, state) {
-    if (puzzle === levelTwoPuzzles[0]) {
-      updatePuzzlePanel(message, state, state === "error");
-    } else if (puzzle === levelTwoPuzzles[1]) {
-      updateUpperPuzzlePanel(message, state);
-      if (state === "error") {
-        void upperPuzzleStatus.offsetWidth;
-        upperPuzzleStatus.classList.add("is-error-flash");
+    const panel = levelTwoPuzzlePanels[levelTwoPuzzles.indexOf(puzzle)];
+    panel.sequence.textContent =
+      `GATE ${puzzle.gateId} ${puzzle.lane.toUpperCase()}: ${puzzle.sequence.join(" \u2192 ")}`;
+    panel.count.textContent = `${puzzle.progress} / ${puzzle.sequence.length}`;
+    panel.message.textContent = message;
+    updateChordCountdownDisplay(panel.timer, puzzle.countdown);
+    panel.status.dataset.state = state || "idle";
+    panel.status.classList.remove("is-error", "is-progress", "is-solved", "is-error-flash");
+    if (state) {
+      panel.status.classList.add(`is-${state}`);
+    }
+
+    if (panel.status === levelTwoPuzzlePanels[0].status) {
+      puzzlePanel.classList.remove("is-error", "is-progress", "is-solved", "is-error-flash");
+      if (state) {
+        puzzlePanel.classList.add(`is-${state}`);
       }
-    } else {
-      updateThirdPuzzlePanel(message, state);
       if (state === "error") {
-        void thirdPuzzleStatus.offsetWidth;
-        thirdPuzzleStatus.classList.add("is-error-flash");
+        void puzzlePanel.offsetWidth;
+        puzzlePanel.classList.add("is-error-flash");
       }
+    } else if (state === "error") {
+      void panel.status.offsetWidth;
+      panel.status.classList.add("is-error-flash");
     }
   }
 
@@ -2196,27 +2280,33 @@
 
     const results = [];
     for (const puzzle of levelTwoPuzzles) {
-      if (puzzle.solved || !puzzle.sequence.includes(bell.id)) {
+      if (puzzle.solved) {
         continue;
       }
 
-      puzzle.attempts += 1;
-      puzzleAttempts += 1;
       const expectedBell = puzzle.sequence[puzzle.progress];
       if (bell.id !== expectedBell) {
+        if (puzzle.progress === 0) {
+          continue;
+        }
+
+        puzzle.attempts += 1;
+        puzzleAttempts += 1;
         puzzle.inputs.length = 0;
         puzzle.progress = 0;
         puzzle.countdown = 0;
         puzzle.feedbackTimer = 1.2;
         updateLevelTwoPuzzlePanel(
           puzzle,
-          `Wrong bell ${bell.id} - Gate ${puzzle.id} sequence reset.`,
+          `Wrong bell ${bell.id} - Gate ${puzzle.gateId} ${puzzle.lane} sequence reset.`,
           "error"
         );
         results.push({ puzzle, status: "incorrect" });
         continue;
       }
 
+      puzzle.attempts += 1;
+      puzzleAttempts += 1;
       const sequencePosition = puzzle.progress;
       puzzle.inputs.push(bell.id);
       puzzle.progress = puzzle.inputs.length;
@@ -2230,22 +2320,28 @@
       if (puzzle.progress === puzzle.sequence.length) {
         puzzle.countdown = 0;
         puzzle.solved = true;
-        puzzle.gate.unlocked = true;
-        puzzle.gate.state = puzzle.lever.isOn ? "opening" : "unlocked";
-        puzzle.gate.particleTimer = 0;
+        const gatePuzzles = levelTwoPuzzles.filter((target) => target.gate === puzzle.gate);
+        const gateUnlocked = gatePuzzles.every((target) => target.solved);
+        if (gateUnlocked) {
+          puzzle.gate.unlocked = true;
+          puzzle.gate.state = puzzle.lever.isOn ? "opening" : "unlocked";
+          puzzle.gate.particleTimer = 0;
+          updateGateStatus();
+        }
         awardSequenceCompletionBonus(`gate-${puzzle.id}`);
-        updateGateStatus();
         updateLevelTwoPuzzlePanel(
           puzzle,
-          `Gate ${puzzle.id} chord complete - use its lever to ${puzzle.lever.isOn ? "open" : "operate"} the gate.`,
+          gateUnlocked
+            ? `Gate ${puzzle.gateId} dual-lane chord complete - operate its lever.`
+            : `Gate ${puzzle.gateId} ${puzzle.lane} chord complete - the other lane is still required.`,
           "solved"
         );
-        results.push({ puzzle, status: "completed" });
+        results.push({ puzzle, status: "completed", gateUnlocked });
       } else {
         puzzle.feedbackTimer = 0.9;
         updateLevelTwoPuzzlePanel(
           puzzle,
-          `Gate ${puzzle.id}: bell ${bell.id} accepted`,
+          `Gate ${puzzle.gateId} ${puzzle.lane}: bell ${bell.id} accepted`,
           "progress"
         );
         results.push({ puzzle, status: "progress" });
@@ -2371,7 +2467,7 @@
           if (puzzle.feedbackTimer === 0 && !puzzle.solved) {
             updateLevelTwoPuzzlePanel(
               puzzle,
-              `Ring the Gate ${puzzle.id} bells in order`,
+              `Ring the Gate ${puzzle.gateId} ${puzzle.lane}-lane bells in order`,
               puzzle.progress > 0 ? "progress" : ""
             );
           }
@@ -2385,15 +2481,18 @@
             puzzle.feedbackTimer = 1.8;
             updateLevelTwoPuzzlePanel(
               puzzle,
-              `Gate ${puzzle.id} chord expired - sequence reset.`,
+              `Gate ${puzzle.gateId} ${puzzle.lane} chord expired - sequence reset.`,
               "error"
             );
           }
         }
       }
-      updateChordCountdownDisplay(puzzleTimerOutput, levelTwoPuzzles[0].countdown);
-      updateChordCountdownDisplay(upperPuzzleTimerOutput, levelTwoPuzzles[1].countdown);
-      updateChordCountdownDisplay(thirdPuzzleTimerOutput, levelTwoPuzzles[2].countdown);
+      for (let index = 0; index < levelTwoPuzzles.length; index += 1) {
+        updateChordCountdownDisplay(
+          levelTwoPuzzlePanels[index].timer,
+          levelTwoPuzzles[index].countdown
+        );
+      }
       return;
     }
 
@@ -3553,7 +3652,9 @@
         puzzle.countdown = savedPuzzle.countdown;
         puzzle.solved = savedPuzzle.solved;
         puzzle.feedbackTimer = savedPuzzle.feedbackTimer;
+      }
 
+      for (let index = 0; index < LEVEL_TWO_GATES.length; index += 1) {
         const gate = LEVEL_TWO_GATES[index];
         const savedGate = snapshot.levelTwoGates[index];
         gate.state = savedGate.state;
@@ -3562,7 +3663,9 @@
         gate.openProgress = savedGate.openProgress;
         gate.particleTimer = 0;
         LEVEL_TWO_GATE_COLLIDERS[index].height = gate.height * (1 - gate.openProgress);
+      }
 
+      for (let index = 0; index < levelTwoControlLevers.length; index += 1) {
         const lever = levelTwoControlLevers[index];
         lever.isOn = snapshot.levelTwoLevers[index].isOn;
         lever.submerged = snapshot.levelTwoLevers[index].submerged;
@@ -3571,10 +3674,10 @@
       updateGateStatus();
       for (const puzzle of levelTwoPuzzles) {
         const message = puzzle.solved
-          ? `Gate ${puzzle.id} chord complete - use its lever to operate the gate.`
+          ? `Gate ${puzzle.gateId} ${puzzle.lane} chord complete.`
           : puzzle.progress > 0
             ? `Checkpoint restored - ${puzzle.progress} / ${puzzle.sequence.length} notes saved`
-            : `Ring the Gate ${puzzle.id} bells in order`;
+            : `Ring the Gate ${puzzle.gateId} ${puzzle.lane}-lane bells in order`;
         updateLevelTwoPuzzlePanel(puzzle, message, puzzle.solved ? "solved" : puzzle.progress > 0 ? "progress" : "");
       }
       acousticWaves.length = 0;
