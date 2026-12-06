@@ -58,9 +58,9 @@
     size: 1 + (index % 3) * 0.45
   }));
   const bells = [
-    { id: "A", frequency: 440, x: 256, y: 395, zone: { x: 184, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0 },
-    { id: "B", frequency: 523.25, x: 640, y: 395, zone: { x: 568, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0 },
-    { id: "C", frequency: 659.25, x: 1024, y: 395, zone: { x: 952, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0 }
+    { id: "A", frequency: 440, x: 256, y: 395, zone: { x: 184, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0, cooldownTimer: 0 },
+    { id: "B", frequency: 523.25, x: 640, y: 395, zone: { x: 568, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0, cooldownTimer: 0 },
+    { id: "C", frequency: 659.25, x: 1024, y: 395, zone: { x: 952, y: 310, width: 144, height: 175 }, state: "idle", ringTimer: 0, cooldownTimer: 0 }
   ];
   let audioContext;
   const player = {
@@ -89,11 +89,11 @@
       } else if (event.code === "Space" && !event.repeat) {
         player.jumpRequested = true;
       } else if (event.code === "KeyE" && !event.repeat) {
-        ringNearbyBell();
+        strikeNearbyBell();
       }
     }
     if ((event.code === "KeyJ" || event.code === "KeyX") && !event.repeat) {
-      player.strikeTimer = 0.34;
+      performStrike();
     }
   });
 
@@ -118,9 +118,9 @@
       } else if (control === "jump") {
         player.jumpRequested = true;
       } else if (control === "strike") {
-        player.strikeTimer = 0.34;
+        performStrike();
       } else if (control === "interact") {
-        ringNearbyBell();
+        strikeNearbyBell();
       }
     });
 
@@ -134,7 +134,7 @@
     button.addEventListener("lostpointercapture", releaseControl);
   });
 
-  canvas.addEventListener("click", ringNearbyBell);
+  canvas.addEventListener("click", strikeNearbyBell);
 
   function rect(x, y, width, height, color) {
     ctx.fillStyle = color;
@@ -419,15 +419,27 @@
     }
   }
 
-  function ringNearbyBell() {
+  function strikeNearbyBell() {
     const bell = bells.find((candidate) => candidate.id === player.nearbyBellId);
-    if (!bell) {
-      return;
+    if (!bell || bell.cooldownTimer > 0) {
+      return false;
     }
 
-    bell.ringTimer = 0.9;
+    player.strikeTimer = 0.34;
+    if (bell.x !== player.x) {
+      player.facing = bell.x > player.x ? 1 : -1;
+    }
+    bell.ringTimer = 0.45;
+    bell.cooldownTimer = 0.65;
     bell.state = "ringing";
     playBellTone(bell.frequency);
+    return true;
+  }
+
+  function performStrike() {
+    if (!strikeNearbyBell()) {
+      player.strikeTimer = 0.34;
+    }
   }
 
   function updateBells(deltaSeconds) {
@@ -435,18 +447,23 @@
     const playerBounds = getPlayerBounds();
     for (const bell of bells) {
       bell.ringTimer = Math.max(0, bell.ringTimer - deltaSeconds);
+      bell.cooldownTimer = Math.max(0, bell.cooldownTimer - deltaSeconds);
       const nearby = rectanglesOverlap(playerBounds, bell.zone);
       if (nearby && player.nearbyBellId === null) {
         player.nearbyBellId = bell.id;
       }
-      bell.state = bell.ringTimer > 0 ? "ringing" : nearby ? "nearby" : "idle";
+      bell.state = bell.ringTimer > 0
+        ? "ringing"
+        : nearby
+          ? bell.cooldownTimer > 0 ? "cooldown" : "nearby"
+          : "idle";
     }
   }
 
   function drawBells(time) {
     for (const bell of bells) {
       const ringing = bell.state === "ringing";
-      const nearby = bell.state === "nearby";
+      const nearby = bell.state === "nearby" || bell.state === "cooldown";
       const swing = ringing ? Math.sin(time / 34 + bell.x) * 0.055 : 0;
       const glow = ctx.createRadialGradient(bell.x, bell.y, 3, bell.x, bell.y, 75);
       glow.addColorStop(0, ringing ? "rgba(255, 197, 86, 0.42)" : "rgba(255, 174, 76, 0.12)");
@@ -492,9 +509,13 @@
       ctx.fillStyle = ringing ? "#ffe6b0" : "#c0ad87";
       ctx.fillText(`BELL ${bell.id} / ${bell.frequency.toFixed(0)} Hz`, bell.x, bell.y - 42);
       if (nearby) {
-        ctx.fillStyle = "#ffc46b";
+        ctx.fillStyle = bell.state === "cooldown" ? "#bba681" : "#ffc46b";
         ctx.font = "700 10px Segoe UI, Arial, sans-serif";
-        ctx.fillText("E TO RING", bell.x, bell.y + 43);
+        ctx.fillText(
+          bell.state === "cooldown" ? "COOLDOWN" : "E / J / X TO STRIKE",
+          bell.x,
+          bell.y + 43
+        );
       }
       if (ringing) {
         ctx.strokeStyle = `rgba(255, 211, 121, ${Math.min(1, bell.ringTimer)})`;
@@ -948,7 +969,7 @@
     ctx.fillStyle = "#d4c3a5";
     ctx.fillText("STRIKE   J / X", 1236, 68);
     ctx.fillStyle = "#e2bd76";
-    ctx.fillText("RING   E", 1236, 86);
+    ctx.fillText("BELL   E", 1236, 86);
     ctx.restore();
   }
 
