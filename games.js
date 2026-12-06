@@ -172,6 +172,11 @@
     width: gap.width + 128,
     height: SLAG_HAZARD.y - PLAYER_GROUND_Y + 20
   }));
+  const UPPER_LANE_PLATFORMS = [
+    { x: 0, y: UPPER_LANE_Y, width: 500, height: 10, oneWay: true },
+    { x: 540, y: UPPER_LANE_Y, width: 220, height: 10, oneWay: true },
+    { x: 800, y: UPPER_LANE_Y, width: WIDTH - 800, height: 10, oneWay: true }
+  ];
   const PLATFORMS = [
     ...SAFE_WALKWAYS.map((walkway) => ({
       ...walkway,
@@ -179,7 +184,7 @@
       height: HEIGHT - PLAYER_GROUND_Y
     })),
     { x: 38, y: 489, width: 260, height: 10, oneWay: true },
-    { x: 0, y: UPPER_LANE_Y, width: WIDTH, height: 10, oneWay: true }
+    ...UPPER_LANE_PLATFORMS
   ];
   const LEVEL_TWO_PLATFORMS = [
     { x: 0, y: PLAYER_GROUND_Y, width: 280, height: HEIGHT - PLAYER_GROUND_Y },
@@ -2042,18 +2047,25 @@
   }
 
   function drawPlatforms() {
-    path(
-      [[0, UPPER_LANE_Y], [WIDTH, UPPER_LANE_Y], [WIDTH, UPPER_LANE_Y + 23], [0, UPPER_LANE_Y + 23]],
-      "#353631"
-    );
-    rect(0, UPPER_LANE_Y - 1, WIDTH, 5, "#a09472");
-    rect(0, UPPER_LANE_Y + 21, WIDTH, 4, "#141717");
-    for (let x = 18; x < WIDTH; x += 38) {
+    for (const platform of UPPER_LANE_PLATFORMS) {
       path(
-        [[x, UPPER_LANE_Y + 5], [x + 19, UPPER_LANE_Y + 5],
-          [x + 15, UPPER_LANE_Y + 13], [x - 4, UPPER_LANE_Y + 13]],
-        "#4d4b43"
+        [
+          [platform.x, platform.y],
+          [platform.x + platform.width, platform.y],
+          [platform.x + platform.width, platform.y + 23],
+          [platform.x, platform.y + 23]
+        ],
+        "#353631"
       );
+      rect(platform.x, platform.y - 1, platform.width, 5, "#a09472");
+      rect(platform.x, platform.y + 21, platform.width, 4, "#141717");
+      for (let x = platform.x + 18; x < platform.x + platform.width - 22; x += 38) {
+        path(
+          [[x, platform.y + 5], [x + 19, platform.y + 5],
+            [x + 15, platform.y + 13], [x - 4, platform.y + 13]],
+          "#4d4b43"
+        );
+      }
     }
 
     for (const platform of PLATFORMS) {
